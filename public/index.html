@@ -1,0 +1,120 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Botir — Online Store</title>
+  <link rel="stylesheet" href="/style.css">
+</head>
+<body>
+  <svg width="0" height="0" style="position:absolute" aria-hidden="true">
+    <symbol id="i-search" viewBox="0 0 24 24"><circle cx="11" cy="11" r="7"/><path d="m20 20-3.5-3.5"/></symbol>
+    <symbol id="i-cart" viewBox="0 0 24 24"><path d="M3 4h2l2.4 11.2a2 2 0 0 0 2 1.6h7.7a2 2 0 0 0 2-1.5L21 8H6.2"/><circle cx="10" cy="20.5" r="1.2"/><circle cx="17" cy="20.5" r="1.2"/></symbol>
+    <symbol id="i-user" viewBox="0 0 24 24"><circle cx="12" cy="8" r="4"/><path d="M4 21a8 8 0 0 1 16 0"/></symbol>
+    <symbol id="i-box" viewBox="0 0 24 24"><path d="M21 8 12 3 3 8v8l9 5 9-5z"/><path d="m3 8 9 5 9-5M12 13v8"/></symbol>
+    <symbol id="i-x" viewBox="0 0 24 24"><path d="M6 6l12 12M18 6 6 18"/></symbol>
+    <symbol id="i-trash" viewBox="0 0 24 24"><path d="M4 7h16M10 11v6M14 11v6M6 7l1 13h10l1-13M9 7V4h6v3"/></symbol>
+    <symbol id="i-star" viewBox="0 0 24 24"><path d="m12 3 2.7 5.6 6.1.8-4.5 4.3 1.1 6.1L12 17l-5.4 2.8 1.1-6.1-4.5-4.3 6.1-.8z"/></symbol>
+    <symbol id="i-truck" viewBox="0 0 24 24"><path d="M3 6h11v10H3zM14 10h4l3 3v3h-7"/><circle cx="7" cy="18" r="2"/><circle cx="17" cy="18" r="2"/></symbol>
+    <symbol id="i-logout" viewBox="0 0 24 24"><path d="M15 4h4v16h-4M10 8l-4 4 4 4M6 12h10"/></symbol>
+  </svg>
+
+  <header class="topbar">
+    <div class="wrap topbar-inner">
+      <a href="#" class="logo" data-view="shop"><span class="logo-mark">B</span>Botir</a>
+      <label class="search">
+        <svg class="icon"><use href="#i-search"/></svg>
+        <input id="search" type="search" placeholder="Search products, brands, or categories…" autocomplete="off">
+      </label>
+      <nav class="actions">
+        <button class="ghost auth-only" data-view="orders"><svg class="icon"><use href="#i-box"/></svg><span>Orders</span></button>
+        <button class="ghost guest-only" data-view="login"><svg class="icon"><use href="#i-user"/></svg><span>Sign In</span></button>
+        <button class="ghost auth-only" id="logout" title="Sign Out"><svg class="icon"><use href="#i-logout"/></svg><span id="user-name"></span></button>
+        <button class="cart-btn" data-view="cart"><svg class="icon"><use href="#i-cart"/></svg><span>Cart</span><b id="cart-count" hidden></b></button>
+      </nav>
+    </div>
+  </header>
+
+  <main class="wrap">
+    <section id="view-shop">
+      <div class="hero">
+        <div class="hero-text">
+          <p class="eyebrow">Weekly deals</p>
+          <h1>Everyday essentials,<br>at your door tomorrow.</h1>
+          <p class="lead">Phones, laptops, watches, and more. Free delivery across the city.</p>
+        </div>
+        <div class="hero-pics" id="hero-pics"></div>
+      </div>
+
+      <div class="chips" id="chips"></div>
+
+      <div class="toolbar">
+        <span id="result-count" class="muted"></span>
+        <select id="sort" aria-label="Sort by">
+          <option value="">Recommended</option>
+          <option value="discount">Biggest discount</option>
+          <option value="rating">Top rated</option>
+          <option value="price_asc">Price: low to high</option>
+          <option value="price_desc">Price: high to low</option>
+        </select>
+      </div>
+      <div id="products" class="grid"></div>
+    </section>
+
+    <section id="view-cart" hidden>
+      <h2 class="page-title">Cart</h2>
+      <div class="cart-layout">
+        <div id="cart-items"></div>
+        <aside class="summary" id="summary" hidden>
+          <div class="summary-row"><span>Items</span><span id="sum-items"></span></div>
+          <div class="summary-row"><span>Delivery</span><span class="ok">Free</span></div>
+          <div class="summary-row total"><span>Total</span><span id="sum-total"></span></div>
+          <form id="checkout">
+            <label>Phone<input name="phone" type="tel" placeholder="+998 90 123 45 67" required></label>
+            <label>Address<textarea name="address" rows="3" placeholder="City, street, building" required></textarea></label>
+            <button type="submit" class="primary block">Place Order</button>
+          </form>
+        </aside>
+      </div>
+    </section>
+
+    <section id="view-orders" hidden>
+      <h2 class="page-title">My Orders</h2>
+      <div id="orders"></div>
+    </section>
+
+    <section id="view-login" hidden>
+      <div class="auth-card">
+        <div class="tabs">
+          <button class="tab active" data-tab="login-form">Sign In</button>
+          <button class="tab" data-tab="register-form">Sign Up</button>
+        </div>
+        <form id="login-form">
+          <label>Email<input name="email" type="email" required autocomplete="email"></label>
+          <label>Password<input name="password" type="password" required autocomplete="current-password"></label>
+          <button type="submit" class="primary block">Sign In</button>
+        </form>
+        <form id="register-form" hidden>
+          <label>Name<input name="name" required autocomplete="name"></label>
+          <label>Email<input name="email" type="email" required autocomplete="email"></label>
+          <label>Password<input name="password" type="password" minlength="6" required autocomplete="new-password" placeholder="At least 6 characters"></label>
+          <button type="submit" class="primary block">Create Account</button>
+        </form>
+      </div>
+    </section>
+  </main>
+
+  <footer class="wrap footer">
+    <span>© 2026 Botir</span>
+    <span class="muted">Product data and images: dummyjson.com</span>
+  </footer>
+
+  <dialog id="product-modal">
+    <button class="close" data-close aria-label="Close"><svg class="icon"><use href="#i-x"/></svg></button>
+    <div id="product-detail"></div>
+  </dialog>
+
+  <div id="toast" role="status" hidden></div>
+  <script src="/app.js" type="module"></script>
+</body>
+</html>
