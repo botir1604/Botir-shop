@@ -85,3 +85,71 @@ Xaridor taklif qilgan narx (UZS): ${offeredPriceUzs || 'aniq aytilmadi'}`;
       res.json({
         reply: aiRes.reply || 'Keling, kelishamiz!',
         accepted: Boolean(aiRes.accepted) && safePrice >= minPrice,
+        agreedPriceUzs: safePrice,
+      });
+    } catch (err) {
+      res.status(500).json({ error: err.message });
+    }
+  });
+
+  // 2. AI Smart Bundle Builder (Byudjet va vaziyat bo'yicha to'plam)
+  router.post('/bundle', async (req, res) => {
+    try {
+      const { prompt: userRequest, budgetUzs } = req.body || {};
+      const allProducts = db
+        .prepare(`
+          SELECT p.id, p.name, p.brand, p.price, p.rating, c.name AS category
+          FROM products p
+          LEFT JOIN categories c ON c.id = p.category_id
+          WHERE p.stock > 0
+        `)
+        .all();
+
+      const budget = Number(budgetUzs) || 1000000;
+
+      if (!API_KEY) {
+        const picked = allProducts.filter((p) => p.price <= budget).slice(0, 3);
+        return res.json({
+          title: 'Maxsus tanlangan to‘plam',
+          explanation: 'Byudjetingizga mos eng ommabop mahsulotlar tanlandi.',
+          productIds: picked.map((p) => p.id),
+          bundleDiscountPercent: 7,
+        });
+      }
+
+      const sys = `Sen "Botir Shop" ning shaxsiy xarid maslahatchisisan.
+Xaridor vaziyat va byudjet aytadi. Sening vazifang — quyidagi mavjud mahsulotlar ro‘yxatidan jami narxi byudjetga (${budget} UZS) yaqin yoki undan oshmaydigan 2 tadan 4 tagacha eng mos mahsulot ID larini tanlash.
+
+Mavjud mahsulotlar:
+${JSON.stringify(allProducts)}
+
+Faqat quyidagi JSON formatda javob qaytar:
+{
+  "title": "To‘plam uchun qisqa chiroyli nom",
+  "explanation": "Nega aynan shu mahsulotlar tanlangani haqida 2 gaplik o‘zbekcha tavsiya",
+  "productIds": [1, 5, 12],
+  "bundleDiscountPercent": 8
+}`;
+
+      const aiRes = await askGemini(
+        sys,
+        `Xaridor so‘rovi: "${userRequest}". Maksimal byudjet: ${budget} UZS.`,
+        true
+      );
+      const validIds = (aiRes.productIds || [])
+        .map(Number)
+        .filter((id) => allProducts.some((p) => p.id === id));
+
+      res.json({
+        title: aiRes.title || 'AI Tavsiya To‘plami',
+        explanation: aiRes.explanation || 'Sizning so‘rovingiz asosida eng yaxshi mahsulotlar jamlandi.',
+        productIds: validIds,
+        bundleDiscountPercent: Math.min(15, Math.max(5, Number(aiRes.bundleDiscountPercent) || 7)),
+      });
+    } catch (err) {
+      res.status(500).json({ error: err.message });
+    }
+  });
+
+  return router;
+}
