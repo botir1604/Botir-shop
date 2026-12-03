@@ -27,13 +27,7 @@ function formatMoney(uzsAmount) {
 
 const fmt = (n) => formatMoney(n);
 const esc = (s) => String(s ?? '').replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
-const icon = (name) => `<svg class="icon"><use href="#i-${name}"/></svg>`;
-const oldPrice = (p) => (p.discount > 0 && p.discount < 100 ? Math.round(p.price / (1 - p.discount / 100) / 1000) * 1000 : 0);
-const STATUS = { new: 'New', paid: 'Paid', shipped: 'Shipped', delivered: 'Delivered', cancelled: 'Cancelled' };
-const MONTHS = ['Jan', 'Feb', 'Mar', 'Apr', 'May', 'Jun', 'Jul', 'Aug', 'Sep', 'Oct', 'Nov', 'Dec'];
-const fmtDate = (s) => {
-  const d = new Date(s.includes('T') ? s : s.replace(' ', 'T') + 'Z');
-  return `${MONTHS[d.getMonth()]} ${d.getDate()}, ${d.getFullYear()}`;
+const icon = (name) => `<svg class="icon"><use href="#i-${name}"/></svg>`; const oldPrice = (p) => (p.discount > 0 && p.discount < 100 ? Math.round(p.price / (1 - p.discount / 100) / 1000) * 1000 : 0); const STATUS = { new: 'New', paid: 'Paid', shipped: 'Shipped', delivered: 'Delivered', cancelled: 'Cancelled' }; const MONTHS = ['Jan', 'Feb', 'Mar', 'Apr', 'May', 'Jun', 'Jul', 'Aug', 'Sep', 'Oct', 'Nov', 'Dec']; const fmtDate = (s) => { const d = new Date(s.includes('T') ? s : s.replace(' ', 'T') + 'Z'); return `${MONTHS[d.getMonth()]} ${d.getDate()},${d.getFullYear()}`;
 };
 
 const CAT_MAP = {
@@ -56,6 +50,7 @@ try { user = JSON.parse(localStorage.getItem('user') || 'null'); } catch { user 
 let cart = { items: [], total: 0 };
 let products = [];
 let category = '';
+let isInitialLoad = true;
 
 // ---------- Wishlist (Saralanganlar) ----------
 let wishlist = new Set();
@@ -97,35 +92,7 @@ function ensureHeaderSavedBtn() {
   btn.id = 'header-saved-btn';
   btn.className = 'ghost header-saved-btn';
   btn.title = 'Saved items';
-  btn.innerHTML = `${heartSvg(false)}<span>Saved</span><b id="saved-nav-count">${wishlist.size}</b>`;
-
-  if (cartBtn && cartBtn.parentElement === target) {
-    target.insertBefore(btn, cartBtn);
-  } else {
-    target.appendChild(btn);
-  }
-  updateSavedNavBtn();
-}
-
-function toggleSavedFilter() {
-  category = category === '__saved__' ? '' : '__saved__';
-  $$('.chip').forEach((c) => c.classList.toggle('active', c.dataset.cat === category));
-  updateSavedNavBtn();
-  if ($('#view-shop')?.hidden) {
-    show('shop');
-  } else {
-    loadProducts().catch(fail);
-  }
-}
-
-function toggleWishlist(id) {
-  const numId = Number(id);
-  const added = !wishlist.has(numId);
-  if (added) wishlist.add(numId);
-  else wishlist.delete(numId);
-  saveWishlist();
-
-  $$(`[data-wish="${numId}"]`).forEach((btn) => {
+  btn.innerHTML = `${heartSvg(false)}<span>Saved</span><b id="saved-nav-count">${wishlist.size}</b>`;  if (cartBtn && cartBtn.parentElement === target) { target.insertBefore(btn, cartBtn); } else { target.appendChild(btn); } updateSavedNavBtn(); }  function toggleSavedFilter() { category = category === '__saved__' ? '' : '__saved__'; $$('.chip').forEach((c) => c.classList.toggle('active', c.dataset.cat === category)); updateSavedNavBtn(); if ($('#view-shop')?.hidden) { show('shop'); } else { loadProducts().catch(fail); } }  function toggleWishlist(id) { const numId = Number(id); const added = !wishlist.has(numId); if (added) wishlist.add(numId); else wishlist.delete(numId); saveWishlist();  $$(`[data-wish="${numId}"]`).forEach((btn) => {
     btn.classList.toggle('active', added);
     btn.setAttribute('aria-pressed', String(added));
     btn.title = added ? 'Remove from saved' : 'Save to wishlist';
@@ -184,14 +151,7 @@ function setCurrency(next) {
   localStorage.setItem('currency', currency);
   rerenderPrices();
   const labels = { UZS: 'Uzbek Som (UZS)', INR: 'Indian Rupee (₹ INR)', USD: 'US Dollar ($ USD)' };
-  toast(`Currency: ${labels[currency] || currency}`);
-}
-
-// ---------- API ----------
-async function api(path, { method = 'GET', body } = {}) {
-  const res = await fetch('/api' + path, {
-    method,
-    headers: { 'Content-Type': 'application/json', ...(token && { Authorization: `Bearer ${token}` }) },
+  toast(`Currency: ${labels[currency] \vert{}\vert{} currency}`); }  // ---------- API ---------- async function api(path, { method = 'GET', body } = {}) { const res = await fetch('/api' + path, { method, headers: { 'Content-Type': 'application/json', ...(token && { Authorization: `Bearer ${token}` }) },
     body: body && JSON.stringify(body),
   });
   if (res.status === 204) return null;
@@ -261,263 +221,4 @@ function cardHtml(p) {
       </button>
       ${p.image_url ? `<img src="${esc(p.image_url)}" alt="${esc(p.name)}" loading="lazy">` : ''}
     </div>
-    <div class="card-body">
-      <span class="brand">${esc(p.brand || trCat(p.category_name))}</span>
-      <h3>${esc(p.name)}</h3>
-      ${p.rating ? `<span class="rating">${icon('star')}${p.rating.toFixed(1)}</span>` : ''}
-      <div class="prices">
-        <span class="price">${fmt(p.price)}</span>
-        ${old ? `<span class="old">${fmt(old)}</span>` : ''}
-      </div>
-      <div class="card-foot">
-        <span class="stock-note ${low ? 'low' : ''}">${p.stock === 0 ? 'Out of stock' : low ? `Only ${p.stock} left` : 'In stock'}</span>
-        <button class="primary add-btn" data-add="${p.id}" ${p.stock ? '' : 'disabled'}>${icon('cart')}<span>Add</span></button>
-      </div>
-    </div>
-  </article>`;
-}
-
-async function loadProducts() {
-  const grid = $('#products');
-  if (!products.length) grid.innerHTML = '<div class="skeleton card-sk"></div>'.repeat(8);
-  const isSavedTab = category === '__saved__';
-  const params = new URLSearchParams({
-    q: $('#search').value.trim(),
-    category: isSavedTab ? '' : category,
-    sort: $('#sort').value,
-  });
-  let list = await api('/products?' + params);
-  if (isSavedTab) {
-    list = list.filter((p) => wishlist.has(Number(p.id)));
-  }
-  products = list;
-  $('#result-count').textContent = `${products.length} ${products.length === 1 ? 'product' : 'products'}`;
-  grid.innerHTML = products.length ? products.map(cardHtml).join('') : `
-    <div class="empty" style="grid-column:1/-1">${icon('search')}
-      <p>${isSavedTab ? 'You have no saved items yet. Tap the heart icon on any product!' : 'Nothing found. Try searching with another keyword.'}</p>
-      <button data-reset>${isSavedTab ? 'Browse all products' : 'Clear filters'}</button></div>`;
-}
-
-// ---------- Product modal ----------
-async function openProduct(id) {
-  const p = await api(`/products/${id}`);
-  const imgs = p.images?.length ? p.images : [p.image_url].filter(Boolean);
-  const old = oldPrice(p);
-  const saved = wishlist.has(Number(p.id));
-  let qty = 1;
-  $('#product-detail').innerHTML = `
-    <div class="detail">
-      <div class="gallery">
-        <div class="gallery-main"><img id="main-img" src="${esc(imgs[0] ?? '')}" alt="${esc(p.name)}"></div>
-        ${imgs.length > 1 ? `<div class="thumbs">${imgs.map((src, i) => `
-          <button class="${i ? '' : 'active'}" data-img="${esc(src)}"><img src="${esc(src)}" alt=""></button>`).join('')}</div>` : ''}
-      </div>
-      <div class="info">
-        <span class="brand">${esc([p.brand, trCat(p.category_name)].filter(Boolean).join(' · '))}</span>
-        <h2>${esc(p.name)}</h2>
-        ${p.rating ? `<span class="rating">${icon('star')}${p.rating.toFixed(1)} / 5</span>` : ''}
-        <div class="prices">
-          <span class="price">${fmt(p.price)}</span>
-          ${old ? `<span class="old">${fmt(old)}</span><span class="save">Save ${fmt(old - p.price)}</span>` : ''}
-        </div>
-        <p class="desc">${esc(p.description)}</p>
-        <div class="perks">
-          <div>${icon('truck')}Free city delivery, 1–2 days</div>
-          <div>${icon('box')}${p.stock ? `${p.stock} in stock` : 'Out of stock'}</div>
-        </div>
-        <div class="buy-row">
-          <div class="stepper"><button data-step="-1" aria-label="Decrease">−</button><span id="qty">1</span><button data-step="1" aria-label="Increase">+</button></div>
-          <button type="button" class="wish-modal-btn ${saved ? 'active' : ''}" data-wish="${p.id}" aria-pressed="${saved}" title="Save to wishlist">
-            ${heartSvg(saved)}
-          </button>
-          <button class="primary" id="modal-add" ${p.stock ? '' : 'disabled'}>${icon('cart')}Add to Cart</button>
-        </div>
-      </div>
-    </div>`;
-  const root = $('#product-detail');
-  root.onclick = async (e) => {
-    const b = e.target.closest('button');
-    if (!b) return;
-    if (b.dataset.wish) return;
-    if (b.dataset.img) {
-      $('#main-img').src = b.dataset.img;
-      $$('.thumbs button', root).forEach((t) => t.classList.toggle('active', t === b));
-    }
-    if (b.dataset.step) { qty = Math.min(p.stock, Math.max(1, qty + Number(b.dataset.step))); $('#qty').textContent = qty; }
-    if (b.id === 'modal-add') {
-      const ok = await addToCart(p.id, qty).catch(fail);
-      if (ok || !token) $('#product-modal').close();
-    }
-  };
-  $('#product-modal').showModal();
-}
-
-// ---------- Cart ----------
-async function refreshCart() {
-  cart = token ? await api('/cart').catch(() => ({ items: [], total: 0 })) : { items: [], total: 0 };
-  const n = cart.items.reduce((s, i) => s + i.quantity, 0);
-  $('#cart-count').textContent = n;
-  $('#cart-count').hidden = !n;
-}
-
-async function addToCart(id, add = 1) {
-  if (!token) { toast('Please sign in to add items to your cart'); afterLogin = 'shop'; show('login'); return false; }
-  const current = cart.items.find((i) => i.product_id === id)?.quantity ?? 0;
-  cart = await api(`/cart/${id}`, { method: 'PUT', body: { quantity: current + add } });
-  await refreshCart();
-  toast('Added to cart');
-  return true;
-}
-
-async function setQty(id, quantity) {
-  cart = await api(`/cart/${id}`, { method: 'PUT', body: { quantity } });
-  await refreshCart();
-  renderCart(false);
-}
-
-async function renderCart(reload = true) {
-  if (reload) await refreshCart();
-  const { items, total } = cart;
-  $('#summary').hidden = !items.length;
-  if (!items.length) {
-    $('#cart-items').innerHTML = `<div class="empty">${icon('cart')}<p>Your cart is currently empty.</p>
-      <button class="primary" data-view="shop">Start shopping</button></div>`;
-    return;
-  }
-  $('#cart-items').innerHTML = items.map((i) => `
-    <div class="cart-item">
-      <div class="thumb">${i.image_url ? `<img src="${esc(i.image_url)}" alt="">` : ''}</div>
-      <div>
-        <span class="brand">${esc(i.brand)}</span>
-        <h4>${esc(i.name)}</h4>
-        <span class="muted">${fmt(i.price)}${i.quantity > 1 ? ` × ${i.quantity}` : ''}</span>
-      </div>
-      <div>
-        <div class="line-price">${fmt(i.subtotal)}</div>
-        <div class="controls">
-          <div class="stepper">
-            <button data-qty="${i.product_id}" data-to="${i.quantity - 1}" aria-label="Decrease">−</button>
-            <span>${i.quantity}</span>
-            <button data-qty="${i.product_id}" data-to="${i.quantity + 1}" ${i.quantity >= i.stock ? 'disabled' : ''} aria-label="Increase">+</button>
-          </div>
-          <button class="icon-btn" data-qty="${i.product_id}" data-to="0" title="Remove">${icon('trash')}</button>
-        </div>
-      </div>
-    </div>`).join('');
-  const count = items.reduce((s, i) => s + i.quantity, 0);
-  $('#sum-items').textContent = `${count} ${count === 1 ? 'item' : 'items'}`;
-  $('#sum-total').textContent = fmt(total);
-}
-
-// ---------- Orders ----------
-async function loadOrders() {
-  const orders = await api('/orders');
-  $('#orders').innerHTML = orders.length ? orders.map((o) => `
-    <div class="order">
-      <div class="order-head">
-        <div><strong>Order #${o.id}</strong><span class="muted">${fmtDate(o.created_at)}</span></div>
-        <span class="status ${o.status}">${STATUS[o.status] || esc(o.status)}</span>
-      </div>
-      <div class="order-items">${o.items.map((i) => `
-        <div class="order-thumb" title="${esc(i.name)}">
-          ${i.image_url ? `<img src="${esc(i.image_url)}" alt="${esc(i.name)}">` : ''}
-          ${i.quantity > 1 ? `<b>×${i.quantity}</b>` : ''}
-        </div>`).join('')}</div>
-      <div class="order-foot">
-        <span class="muted">${esc(o.address)}</span>
-        <strong>${fmt(o.total)}</strong>
-      </div>
-    </div>`).join('') : `<div class="empty">${icon('box')}<p>You haven't placed any orders yet.</p>
-      <button class="primary" data-view="shop">Go to store</button></div>`;
-}
-
-// ---------- Events ----------
-document.addEventListener('click', (e) => {
-  if (e.target.closest('#header-saved-btn')) {
-    return toggleSavedFilter();
-  }
-
-  const currBtn = e.target.closest('[data-curr]');
-  if (currBtn) return setCurrency(currBtn.dataset.curr);
-
-  const wishBtn = e.target.closest('[data-wish]');
-  if (wishBtn) {
-    e.stopPropagation();
-    return toggleWishlist(wishBtn.dataset.wish);
-  }
-
-  const t = e.target.closest('[data-view], [data-add], [data-open], [data-cat], [data-qty], [data-reset], [data-close], [data-tab]');
-  if (!t) return;
-  const d = t.dataset;
-  if (d.view) { e.preventDefault(); show(d.view); }
-  else if (d.add) { e.stopPropagation(); addToCart(Number(d.add)).catch(fail); }
-  else if (d.open) openProduct(Number(d.open)).catch(fail);
-  else if (d.cat !== undefined) {
-    category = d.cat;
-    $$('.chip').forEach((c) => c.classList.toggle('active', c === t));
-    updateSavedNavBtn();
-    loadProducts().catch(fail);
-  }
-  else if (d.qty) setQty(Number(d.qty), Number(d.to)).catch(fail);
-  else if (d.reset !== undefined) {
-    $('#search').value = '';
-    category = '';
-    $('#sort').value = '';
-    updateSavedNavBtn();
-    loadCategories();
-    loadProducts();
-  }
-  else if (d.close !== undefined) $('#product-modal').close();
-  else if (d.tab) {
-    $$('.tab').forEach((b) => b.classList.toggle('active', b === t));
-    $('#login-form').hidden = d.tab !== 'login-form';
-    $('#register-form').hidden = d.tab !== 'register-form';
-  }
-});
-
-$('#product-modal').addEventListener('click', (e) => { if (e.target === e.currentTarget) e.currentTarget.close(); });
-
-let searchTimer;
-$('#search').addEventListener('input', () => {
-  clearTimeout(searchTimer);
-  searchTimer = setTimeout(() => { if ($('#view-shop').hidden) show('shop'); else loadProducts().catch(fail); }, 250);
-});
-$('#sort').addEventListener('change', () => loadProducts().catch(fail));
-
-$('#logout').addEventListener('click', async () => {
-  await api('/auth/logout', { method: 'POST' }).catch(() => {});
-  setSession(null);
-  toast('Signed out');
-  show('shop');
-});
-
-function formHandler(id, fn) {
-  $(id).addEventListener('submit', async (e) => {
-    e.preventDefault();
-    const btn = $('button[type=submit]', e.target);
-    btn.disabled = true;
-    try { await fn(Object.fromEntries(new FormData(e.target))); e.target.reset(); }
-    catch (err) { fail(err); }
-    finally { btn.disabled = false; }
-  });
-}
-
-const onAuth = (r, msg) => { setSession(r.token, r.user); toast(msg); show(afterLogin ?? 'shop'); afterLogin = null; };
-formHandler('#login-form', async (body) => {
-  const r = await api('/auth/login', { method: 'POST', body });
-  onAuth(r, `Welcome, ${r.user.name}!`);
-});
-formHandler('#register-form', async (body) => onAuth(await api('/auth/register', { method: 'POST', body }), 'Account created'));
-formHandler('#checkout', async (body) => {
-  const o = await api('/orders', { method: 'POST', body });
-  await refreshCart();
-  toast(`Order #${o.id} placed`);
-  show('orders');
-});
-
-ensureCurrencySwitcher();
-ensureHeaderSavedBtn();
-setSession(token, user);
-loadCategories().catch(fail);
-loadHero().catch(() => {});
-show('shop');
+    <div class="card-body
