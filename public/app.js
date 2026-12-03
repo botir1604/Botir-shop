@@ -57,6 +57,50 @@ let cart = { items: [], total: 0 };
 let products = [];
 let category = '';
 
+// ---------- Wishlist (Saralanganlar) ----------
+let wishlist = new Set();
+try {
+  const saved = JSON.parse(localStorage.getItem('wishlist') || '[]');
+  if (Array.isArray(saved)) wishlist = new Set(saved.map(Number));
+} catch {
+  wishlist = new Set();
+}
+
+function saveWishlist() {
+  localStorage.setItem('wishlist', JSON.stringify([...wishlist]));
+}
+
+function heartSvg(active) {
+  return `<svg viewBox="0 0 24 24" class="heart-icon" aria-hidden="true">
+    <path d="M12 21.35l-1.45-1.32C5.4 15.36 2 12.28 2 8.5 2 5.42 4.42 3 7.5 3c1.74 0 3.41.81 4.5 2.09C13.09 3.81 14.76 3 16.5 3 19.58 3 22 5.42 22 8.5c0 3.78-3.4 6.86-8.55 11.54L12 21.35z"
+      fill="${active ? 'currentColor' : 'none'}" stroke="currentColor" stroke-width="2"/>
+  </svg>`;
+}
+
+function toggleWishlist(id) {
+  const numId = Number(id);
+  const added = !wishlist.has(numId);
+  if (added) wishlist.add(numId);
+  else wishlist.delete(numId);
+  saveWishlist();
+
+  $$(`[data-wish="${numId}"]`).forEach((btn) => {
+    btn.classList.toggle('active', added);
+    btn.setAttribute('aria-pressed', String(added));
+    btn.title = added ? 'Remove from saved' : 'Save to wishlist';
+    btn.innerHTML = heartSvg(added);
+  });
+
+  const savedCountEl = $('#saved-chip-count');
+  if (savedCountEl) savedCountEl.textContent = wishlist.size;
+
+  toast(added ? 'Added to saved items' : 'Removed from saved');
+
+  if (category === '__saved__') {
+    loadProducts().catch(fail);
+  }
+}
+
 // ---------- Currency Switcher ----------
 function ensureCurrencySwitcher() {
   if ($('#currency-switch')) return updateCurrencyButtons();
@@ -149,9 +193,14 @@ function show(view) {
 async function loadCategories() {
   const cats = await api('/categories');
   const total = cats.reduce((s, c) => s + c.product_count, 0);
-  $('#chips').innerHTML = [{ slug: '', name: 'All', product_count: total }, ...cats]
+  const regularChips = [{ slug: '', name: 'All', product_count: total }, ...cats]
     .map((c) => `<button class="chip ${c.slug === category ? 'active' : ''}" data-cat="${esc(c.slug)}">
       ${esc(trCat(c.name))} <small>${c.product_count}</small></button>`).join('');
+
+  const savedChip = `<button class="chip saved-chip ${category === '__saved__' ? 'active' : ''}" data-cat="__saved__">
+    ♥ Saved <small id="saved-chip-count">${wishlist.size}</small></button>`;
+
+  $('#chips').innerHTML = regularChips + savedChip;
 }
 
 async function loadHero() {
@@ -166,10 +215,15 @@ async function loadHero() {
 function cardHtml(p) {
   const old = oldPrice(p);
   const low = p.stock > 0 && p.stock <= 5;
+  const saved = wishlist.has(Number(p.id));
   return `
   <article class="card" data-open="${p.id}">
     <div class="card-img">
       ${p.discount > 0 ? `<span class="badge">−${p.discount}%</span>` : ''}
+      <button type="button" class="wish-btn ${saved ? 'active' : ''}" data-wish="${p.id}"
+        aria-label="Save item" aria-pressed="${saved}" title="${saved ? 'Remove from saved' : 'Save to wishlist'}">
+        ${heartSvg(saved)}
+      </button>
       ${p.image_url ? `<img src="${esc(p.image_url)}" alt="${esc(p.name)}" loading="lazy">` : ''}
     </div>
     <div class="card-body">
@@ -191,13 +245,22 @@ function cardHtml(p) {
 async function loadProducts() {
   const grid = $('#products');
   if (!products.length) grid.innerHTML = '<div class="skeleton card-sk"></div>'.repeat(8);
-  const params = new URLSearchParams({ q: $('#search').value.trim(), category, sort: $('#sort').value });
-  products = await api('/products?' + params);
+  const isSavedTab = category === '__saved__';
+  const params = new URLSearchParams({
+    q: $('#search').value.trim(),
+    category: isSavedTab ? '' : category,
+    sort: $('#sort').value,
+  });
+  let list = await api('/products?' + params);
+  if (isSavedTab) {
+    list = list.filter((p) => wishlist.has(Number(p.id)));
+  }
+  products = list;
   $('#result-count').textContent = `${products.length} ${products.length === 1 ? 'product' : 'products'}`;
   grid.innerHTML = products.length ? products.map(cardHtml).join('') : `
     <div class="empty" style="grid-column:1/-1">${icon('search')}
-      <p>Nothing found. Try searching with another keyword.</p>
-      <button data-reset>Clear filters</button></div>`;
+      <p>${isSavedTab ? 'You have no saved items yet. Tap the heart icon on any product!' : 'Nothing found. Try searching with another keyword.'}</p>
+      <button data-reset>${isSavedTab ? 'Browse all products' : 'Clear filters'}</button></div>`;
 }
 
 // ---------- Product modal ----------
@@ -205,6 +268,7 @@ async function openProduct(id) {
   const p = await api(`/products/${id}`);
   const imgs = p.images?.length ? p.images : [p.image_url].filter(Boolean);
   const old = oldPrice(p);
+  const saved = wishlist.has(Number(p.id));
   let qty = 1;
   $('#product-detail').innerHTML = `
     <div class="detail">
@@ -228,6 +292,9 @@ async function openProduct(id) {
         </div>
         <div class="buy-row">
           <div class="stepper"><button data-step="-1" aria-label="Decrease">−</button><span id="qty">1</span><button data-step="1" aria-label="Increase">+</button></div>
+          <button type="button" class="wish-modal-btn ${saved ? 'active' : ''}" data-wish="${p.id}" aria-pressed="${saved}" title="Save to wishlist">
+            ${heartSvg(saved)}
+          </button>
           <button class="primary" id="modal-add" ${p.stock ? '' : 'disabled'}>${icon('cart')}Add to Cart</button>
         </div>
       </div>
@@ -236,6 +303,7 @@ async function openProduct(id) {
   root.onclick = async (e) => {
     const b = e.target.closest('button');
     if (!b) return;
+    if (b.dataset.wish) return;
     if (b.dataset.img) {
       $('#main-img').src = b.dataset.img;
       $$('.thumbs button', root).forEach((t) => t.classList.toggle('active', t === b));
@@ -332,6 +400,12 @@ async function loadOrders() {
 document.addEventListener('click', (e) => {
   const currBtn = e.target.closest('[data-curr]');
   if (currBtn) return setCurrency(currBtn.dataset.curr);
+
+  const wishBtn = e.target.closest('[data-wish]');
+  if (wishBtn) {
+    e.stopPropagation();
+    return toggleWishlist(wishBtn.dataset.wish);
+  }
 
   const t = e.target.closest('[data-view], [data-add], [data-open], [data-cat], [data-qty], [data-reset], [data-close], [data-tab]');
   if (!t) return;
