@@ -3,7 +3,7 @@ import { Router } from 'express';
 export function createAiRouter(db) {
   const router = Router();
   const API_KEY = process.env.GEMINI_API_KEY;
-  const MODEL = 'gemini-2.5-flash';
+  const MODEL = 'gemini-3.5-flash-lite';
 
   async function askGemini(systemInstruction, userPrompt, jsonMode = true) {
     if (!API_KEY) {
