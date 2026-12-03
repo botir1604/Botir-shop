@@ -535,3 +535,197 @@ setSession(token, user);
 loadCategories().catch(fail);
 loadHero().catch(() => {});
 show('shop');
+// ---------- Goal Promo Mini-Game ----------
+(() => {
+  const PROMOS = [
+    { code: 'BOTIR10', desc: '10% off on your order' },
+    { code: 'GOAL15', desc: '15% special football discount' },
+    { code: 'STRIKER20', desc: '20% VIP goal reward' },
+  ];
+
+  let shotsLeft = 3;
+  let goals = 0;
+  let shooting = false;
+  let wonPromo = null;
+
+  function ensureGameUI() {
+    if ($('#game-modal')) return;
+
+    const cartBtn = $('#cart-btn');
+    const headerTarget = cartBtn?.parentElement || $('header .actions') || $('header');
+    if (headerTarget && !$('#goal-game-btn')) {
+      const btn = document.createElement('button');
+      btn.type = 'button';
+      btn.id = 'goal-game-btn';
+      btn.className = 'ghost game-btn';
+      btn.title = 'Score a goal to win a promo code';
+      btn.innerHTML = '<span>⚽ Goal Promo</span>';
+      if (cartBtn && cartBtn.parentElement === headerTarget) {
+        headerTarget.insertBefore(btn, cartBtn);
+      } else {
+        headerTarget.appendChild(btn);
+      }
+    }
+
+    const dlg = document.createElement('dialog');
+    dlg.id = 'game-modal';
+    dlg.className = 'game-modal';
+    dlg.innerHTML = `
+      <button type="button" class="close" id="game-close" aria-label="Close">✕</button>
+      <div class="game-box">
+        <div class="game-top">
+          <h3>⚽ Score a Goal, Win a Promo!</h3>
+          <div class="game-stats">
+            <span id="game-shots">Shots: 3</span>
+            <span id="game-goals">Goals: 0</span>
+          </div>
+        </div>
+
+        <div class="pitch">
+          <div class="goal-frame"></div>
+          <div class="keeper" id="game-keeper">🧤</div>
+          <div class="ball" id="game-ball">⚽</div>
+        </div>
+
+        <div class="game-msg" id="game-msg">Choose a direction to shoot!</div>
+
+        <div class="shot-controls" id="shot-controls">
+          <button type="button" data-shot="left">⬅ Left</button>
+          <button type="button" data-shot="center">⬆ Center</button>
+          <button type="button" data-shot="right">Right ➡</button>
+        </div>
+
+        <div class="promo-box" id="promo-box" hidden>
+          <div>
+            <div class="promo-code" id="promo-code-text"></div>
+            <small class="muted" id="promo-desc-text"></small>
+          </div>
+          <button type="button" class="primary" id="copy-promo-btn">Copy</button>
+        </div>
+
+        <button type="button" class="block" id="game-reset-btn" hidden>Play Again</button>
+      </div>
+    `;
+    document.body.appendChild(dlg);
+
+    dlg.addEventListener('click', (e) => {
+      if (e.target === dlg) dlg.close();
+    });
+    $('#game-close').addEventListener('click', () => dlg.close());
+
+    $('#shot-controls').addEventListener('click', (e) => {
+      const b = e.target.closest('[data-shot]');
+      if (b && !shooting && shotsLeft > 0) takeShot(b.dataset.shot);
+    });
+
+    $('#copy-promo-btn').addEventListener('click', async () => {
+      if (!wonPromo) return;
+      try {
+        await navigator.clipboard.writeText(wonPromo.code);
+        toast(`Copied: ${wonPromo.code}`);
+      } catch {
+        toast(`Promo code: ${wonPromo.code}`);
+      }
+    });
+
+    $('#game-reset-btn').addEventListener('click', resetGame);
+  }
+
+  function resetGame() {
+    shotsLeft = 3;
+    goals = 0;
+    shooting = false;
+    wonPromo = null;
+    $('#game-shots').textContent = 'Shots: 3';
+    $('#game-goals').textContent = 'Goals: 0';
+    $('#game-msg').textContent = 'Choose a direction to shoot!';
+    $('#game-msg').className = 'game-msg';
+    $('#promo-box').hidden = true;
+    $('#game-reset-btn').hidden = true;
+    $$('#shot-controls button').forEach((b) => (b.disabled = false));
+    resetPositions();
+  }
+
+  function resetPositions() {
+    const ball = $('#game-ball');
+    const keeper = $('#game-keeper');
+    if (!ball || !keeper) return;
+    ball.style.transition = 'none';
+    keeper.style.transition = 'none';
+    ball.style.left = '50%';
+    ball.style.bottom = '18px';
+    ball.style.transform = 'translateX(-50%) scale(1) rotate(0deg)';
+    keeper.style.left = '50%';
+    keeper.style.transform = 'translateX(-50%) rotate(0deg)';
+    requestAnimationFrame(() => {
+      ball.style.transition = '';
+      keeper.style.transition = '';
+    });
+  }
+
+  function takeShot(dir) {
+    shooting = true;
+    $$('#shot-controls button').forEach((b) => (b.disabled = true));
+    shotsLeft -= 1;
+    $('#game-shots').textContent = `Shots: ${shotsLeft}`;
+
+    const dirs = ['left', 'center', 'right'];
+    const keeperDir = dirs[Math.floor(Math.random() * dirs.length)];
+    const xMap = { left: '28%', center: '50%', right: '72%' };
+
+    const ball = $('#game-ball');
+    const keeper = $('#game-keeper');
+    const msg = $('#game-msg');
+
+    keeper.style.left = xMap[keeperDir];
+    keeper.style.transform = `translateX(-50%) rotate(${keeperDir === 'left' ? '-18deg' : keeperDir === 'right' ? '18deg' : '0deg'})`;
+
+    ball.style.left = xMap[dir];
+    ball.style.bottom = '132px';
+    ball.style.transform = 'translateX(-50%) scale(0.86) rotate(360deg)';
+
+    const isGoal = dir !== keeperDir;
+
+    setTimeout(() => {
+      if (isGoal) {
+        goals += 1;
+        $('#game-goals').textContent = `Goals: ${goals}`;
+        msg.textContent = 'GOAL! You unlocked a promo code!';
+        msg.className = 'game-msg goal';
+
+        if (!wonPromo) {
+          wonPromo = PROMOS[Math.min(goals - 1, PROMOS.length - 1)] || PROMOS[0];
+          $('#promo-code-text').textContent = wonPromo.code;
+          $('#promo-desc-text').textContent = wonPromo.desc;
+          $('#promo-box').hidden = false;
+        }
+      } else {
+        msg.textContent = 'Saved by the keeper! Try another angle.';
+        msg.className = 'game-msg miss';
+      }
+
+      if (shotsLeft > 0) {
+        setTimeout(() => {
+          resetPositions();
+          shooting = false;
+          $$('#shot-controls button').forEach((b) => (b.disabled = false));
+        }, 650);
+      } else {
+        shooting = false;
+        $('#game-reset-btn').hidden = false;
+        if (!wonPromo) {
+          msg.textContent = 'Out of shots! Hit Play Again to try for a promo.';
+        }
+      }
+    }, 400);
+  }
+
+  ensureGameUI();
+
+  document.addEventListener('click', (e) => {
+    if (e.target.closest('#goal-game-btn')) {
+      resetGame();
+      $('#game-modal')?.showModal();
+    }
+  });
+})();
