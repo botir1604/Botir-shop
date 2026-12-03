@@ -6,6 +6,7 @@ import {
   hashPassword, verifyPassword, createSession,
   loadUser, requireAuth, requireAdmin,
 } from './auth.js';
+import { createAiRouter } from './ai.js';
 
 const app = express();
 const root = join(dirname(fileURLToPath(import.meta.url)), '..');
@@ -13,6 +14,7 @@ const root = join(dirname(fileURLToPath(import.meta.url)), '..');
 app.use(express.json());
 app.use(express.static(join(root, 'public')));
 app.use('/api', loadUser);
+app.use('/api/ai', createAiRouter(db));
 
 class HttpError extends Error {
   constructor(status, message) { super(message); this.status = status; }
@@ -207,64 +209,4 @@ app.post('/api/orders', requireAuth, (req, res) => {
       addItem.run(id, i.product_id, i.name, i.price, i.quantity);
       decStock.run(i.quantity, i.product_id);
     }
-    db.prepare('DELETE FROM cart_items WHERE user_id = ?').run(req.user.id);
-    return id;
-  });
-  res.status(201).json(getOrder(orderId));
-});
-
-function getOrder(id) {
-  const order = db.prepare('SELECT * FROM orders WHERE id = ?').get(id);
-  if (order) order.items = db.prepare(`
-    SELECT oi.*, p.image_url FROM order_items oi
-    LEFT JOIN products p ON p.id = oi.product_id WHERE oi.order_id = ?`).all(id);
-  return order;
-}
-
-app.get('/api/orders', requireAuth, (req, res) => {
-  const sql = req.user.is_admin && req.query.all === '1'
-    ? 'SELECT id FROM orders ORDER BY id DESC'
-    : 'SELECT id FROM orders WHERE user_id = ? ORDER BY id DESC';
-  const ids = req.user.is_admin && req.query.all === '1'
-    ? db.prepare(sql).all() : db.prepare(sql).all(req.user.id);
-  res.json(ids.map((r) => getOrder(r.id)));
-});
-
-app.get('/api/orders/:id', requireAuth, (req, res) => {
-  const order = getOrder(toInt(req.params.id));
-  if (!order || (order.user_id !== req.user.id && !req.user.is_admin)) {
-    throw new HttpError(404, 'Buyurtma topilmadi');
-  }
-  res.json(order);
-});
-
-app.patch('/api/orders/:id/status', requireAdmin, (req, res) => {
-  const allowed = ['new', 'paid', 'shipped', 'delivered', 'cancelled'];
-  const { status } = req.body ?? {};
-  if (!allowed.includes(status)) throw bad(`status quyidagilardan biri: ${allowed.join(', ')}`);
-  const id = toInt(req.params.id);
-  transaction(() => {
-    const order = getOrder(id);
-    if (!order) throw new HttpError(404, 'Buyurtma topilmadi');
-    // Bekor qilinsa mahsulotlarni omborga qaytaramiz
-    if (status === 'cancelled' && order.status !== 'cancelled') {
-      const inc = db.prepare('UPDATE products SET stock = stock + ? WHERE id = ?');
-      for (const i of order.items) if (i.product_id) inc.run(i.quantity, i.product_id);
-    }
-    db.prepare('UPDATE orders SET status = ? WHERE id = ?').run(status, id);
-  });
-  res.json(getOrder(id));
-});
-
-// ---------- Xatolar ----------
-app.use('/api', (_req, res) => res.status(404).json({ error: 'Endpoint topilmadi' }));
-app.use((err, _req, res, _next) => {
-  if (err instanceof HttpError) return res.status(err.status).json({ error: err.message });
-  if (err.type === 'entity.parse.failed') return res.status(400).json({ error: 'Noto\'g\'ri JSON' });
-  if (String(err.message).includes('UNIQUE')) return res.status(409).json({ error: 'Bunday yozuv allaqachon mavjud' });
-  console.error(err);
-  res.status(500).json({ error: 'Server xatosi' });
-});
-
-const port = Number(process.env.PORT) || 3000;
-app.listen(port, () => console.log(`Server: http://localhost:${port}`));
+    db.prepare('DELETE FROM cart_items WHERE user_id = ?').run(
