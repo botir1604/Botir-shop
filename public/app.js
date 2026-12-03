@@ -729,3 +729,208 @@ show('shop');
     }
   });
 })();
+// ---------- AI Haggle & Smart Bundle ----------
+(() => {
+  let activeDeal = null; // { productId, priceUzs, expiresAt }
+  let haggleHistory = [];
+  let timerInterval = null;
+
+  function toUzs(amountInCurrentCurr) {
+    const val = Number(amountInCurrentCurr) || 0;
+    const cfg = CURRENCIES[currency] || CURRENCIES.UZS;
+    return Math.round(val / cfg.rateFromUzs);
+  }
+
+  function startDealTimer(el) {
+    clearInterval(timerInterval);
+    const tick = () => {
+      if (!activeDeal || !el) return;
+      const leftSec = Math.max(0, Math.floor((activeDeal.expiresAt - Date.now()) / 1000));
+      const m = String(Math.floor(leftSec / 60)).padStart(2, '0');
+      const s = String(leftSec % 60).padStart(2, '0');
+      el.textContent = `⏱ ${m}:${s}`;
+      if (leftSec <= 0) {
+        clearInterval(timerInterval);
+        activeDeal = null;
+        el.textContent = 'Expired';
+      }
+    };
+    tick();
+    timerInterval = setInterval(tick, 1000);
+  }
+
+  function attachHaggleToModal(productId, basePriceUzs) {
+    const info = $('#product-detail .info');
+    if (!info || $('#ai-haggle-box', info)) return;
+
+    haggleHistory = [];
+    const box = document.createElement('div');
+    box.id = 'ai-haggle-box';
+    box.className = 'haggle-box';
+    box.innerHTML = `
+      <div class="haggle-head">
+        <span>🤝 AI Haggle (Make an Offer)</span>
+        <span class="haggle-timer" id="haggle-timer" hidden></span>
+      </div>
+      <div class="haggle-chat" id="haggle-chat">
+        <div class="haggle-msg ai">Name your price or tell me why you deserve a deal on this item!</div>
+      </div>
+      <div class="haggle-row">
+        <input type="number" id="haggle-offer-input" placeholder="Your offer (${currency})" min="1" step="any">
+        <input type="text" id="haggle-msg-input" placeholder="e.g. Student here, can you do better?">
+        <button type="button" class="primary" id="haggle-send-btn">Offer</button>
+      </div>
+      <button type="button" class="block" id="haggle-add-btn" hidden></button>
+    `;
+    info.appendChild(box);
+
+    if (activeDeal && Number(activeDeal.productId) === Number(productId) && activeDeal.expiresAt > Date.now()) {
+      const addBtn = $('#haggle-add-btn', box);
+      const timerEl = $('#haggle-timer', box);
+      addBtn.hidden = false;
+      addBtn.textContent = `Add at agreed price: ${fmt(activeDeal.priceUzs)}`;
+      timerEl.hidden = false;
+      startDealTimer(timerEl);
+    }
+
+    const sendOffer = async () => {
+      const offerRaw = Number($('#haggle-offer-input', box).value);
+      const msgText = $('#haggle-msg-input', box).value.trim();
+      const offerUzs = offerRaw > 0 ? toUzs(offerRaw) : Math.round(basePriceUzs * 0.9);
+      const chat = $('#haggle-chat', box);
+      const btn = $('#haggle-send-btn', box);
+
+      const userLabel = `${msgText ? msgText + ' — ' : ''}${fmt(offerUzs)}`;
+      chat.innerHTML += `<div class="haggle-msg user">${esc(userLabel)}</div>`;
+      haggleHistory.push({ role: 'user', text: userLabel });
+      $('#haggle-msg-input', box).value = '';
+
+      btn.disabled = true;
+      btn.textContent = '...';
+      try {
+        const res = await api('/ai/haggle', {
+          method: 'POST',
+          body: { productId, message: msgText, offeredPriceUzs: offerUzs, history: haggleHistory },
+        });
+        chat.innerHTML += `<div class="haggle-msg ai">${esc(res.reply)}</div>`;
+        haggleHistory.push({ role: 'assistant', text: res.reply });
+        chat.scrollTop = chat.scrollHeight;
+
+        const agreed = Number(res.agreedPriceUzs) || basePriceUzs;
+        if (res.accepted || agreed < basePriceUzs) {
+          activeDeal = { productId, priceUzs: agreed, expiresAt: Date.now() + 10 * 60 * 1000 };
+          const addBtn = $('#haggle-add-btn', box);
+          const timerEl = $('#haggle-timer', box);
+          addBtn.hidden = false;
+          addBtn.textContent = `Add at agreed price: ${fmt(agreed)}`;
+          timerEl.hidden = false;
+          startDealTimer(timerEl);
+        }
+      } catch (err) {
+        fail(err);
+      } finally {
+        btn.disabled = false;
+        btn.textContent = 'Offer';
+      }
+    };
+
+    $('#haggle-send-btn', box).addEventListener('click', sendOffer);
+    $('#haggle-add-btn', box).addEventListener('click', async () => {
+      if (!activeDeal || activeDeal.expiresAt <= Date.now()) return toast('Offer expired', true);
+      const ok = await addToCart(productId, 1).catch(fail);
+      if (ok) {
+        toast(`Added at haggled price: ${fmt(activeDeal.priceUzs)}`);
+        $('#product-modal').close();
+      }
+    });
+  }
+
+  const origOpenProduct = window.openProduct;
+  if (typeof origOpenProduct === 'function') {
+    window.openProduct = async function (id) {
+      await origOpenProduct(id);
+      const p = products.find((item) => Number(item.id) === Number(id));
+      attachHaggleToModal(Number(id), p?.price || 100000);
+    };
+  }
+
+  function ensureBundleUI() {
+    if ($('#bundle-modal')) return;
+    const cartBtn = $('#cart-btn');
+    const target = cartBtn?.parentElement || $('header .actions') || $('header');
+    if (target && !$('#ai-bundle-btn')) {
+      const btn = document.createElement('button');
+      btn.type = 'button';
+      btn.id = 'ai-bundle-btn';
+      btn.className = 'ghost bundle-btn';
+      btn.innerHTML = '<span>🎁 AI Bundle</span>';
+      if (cartBtn && cartBtn.parentElement === target) target.insertBefore(btn, cartBtn);
+      else target.appendChild(btn);
+    }
+
+    const dlg = document.createElement('dialog');
+    dlg.id = 'bundle-modal';
+    dlg.className = 'bundle-modal';
+    dlg.innerHTML = `
+      <button type="button" class="close" id="bundle-close" aria-label="Close">✕</button>
+      <div class="bundle-box">
+        <h3>🎁 AI Smart Bundle Builder</h3>
+        <p class="muted">Describe the occasion and your budget — AI picks matching items from the store.</p>
+        <input type="text" id="bundle-prompt" placeholder="e.g. Gift for a tech student or everyday setup">
+        <input type="number" id="bundle-budget" placeholder="Budget in ${currency} (e.g. 500000)" min="1" step="any">
+        <button type="button" class="primary" id="bundle-generate-btn">Build Smart Bundle</button>
+        <div id="bundle-result" hidden>
+          <h4 id="bundle-title"></h4>
+          <p class="muted" id="bundle-explain"></p>
+          <div class="bundle-list" id="bundle-items"></div>
+          <button type="button" class="primary block" id="bundle-add-all" style="margin-top:10px">Add Bundle to Cart</button>
+        </div>
+      </div>
+    `;
+    document.body.appendChild(dlg);
+
+    let suggestedIds = [];
+    dlg.addEventListener('click', (e) => { if (e.target === dlg) dlg.close(); });
+    $('#bundle-close').addEventListener('click', () => dlg.close());
+
+    $('#bundle-generate-btn').addEventListener('click', async () => {
+      const prompt = $('#bundle-prompt').value.trim() || 'Best value combo';
+      const budgetRaw = Number($('#bundle-budget').value);
+      const budgetUzs = budgetRaw > 0 ? toUzs(budgetRaw) : 1000000;
+      const btn = $('#bundle-generate-btn');
+      btn.disabled = true;
+      btn.textContent = 'Thinking...';
+      try {
+        const res = await api('/ai/bundle', { method: 'POST', body: { prompt, budgetUzs } });
+        suggestedIds = res.productIds || [];
+        const matched = products.filter((p) => suggestedIds.includes(Number(p.id)));
+        $('#bundle-title').textContent = res.title || 'Smart Bundle';
+        $('#bundle-explain').textContent = res.explanation || '';
+        $('#bundle-items').innerHTML = matched.length
+          ? matched.map((p) => `<div class="bundle-item"><span>${esc(p.name)}</span><strong>${fmt(p.price)}</strong></div>`).join('')
+          : `<div class="muted">Bundle IDs: ${suggestedIds.join(', ') || 'No matching items'}</div>`;
+        $('#bundle-result').hidden = false;
+      } catch (err) {
+        fail(err);
+      } finally {
+        btn.disabled = false;
+        btn.textContent = 'Build Smart Bundle';
+      }
+    });
+
+    $('#bundle-add-all').addEventListener('click', async () => {
+      if (!suggestedIds.length) return;
+      for (const pid of suggestedIds) {
+        const ok = await addToCart(Number(pid), 1).catch(fail);
+        if (!ok) return;
+      }
+      dlg.close();
+      toast('Bundle added to cart!');
+    });
+  }
+
+  ensureBundleUI();
+  document.addEventListener('click', (e) => {
+    if (e.target.closest('#ai-bundle-btn')) $('#bundle-modal')?.showModal();
+  });
+})();
