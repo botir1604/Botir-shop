@@ -77,6 +77,47 @@ function heartSvg(active) {
   </svg>`;
 }
 
+function updateSavedNavBtn() {
+  const btn = $('#header-saved-btn');
+  if (!btn) return;
+  const active = category === '__saved__';
+  btn.classList.toggle('active', active);
+  const countEl = $('#saved-nav-count');
+  if (countEl) countEl.textContent = wishlist.size;
+}
+
+function ensureHeaderSavedBtn() {
+  if ($('#header-saved-btn')) return updateSavedNavBtn();
+  const cartBtn = $('#cart-btn');
+  const target = cartBtn?.parentElement || $('header .actions') || $('header');
+  if (!target) return;
+
+  const btn = document.createElement('button');
+  btn.type = 'button';
+  btn.id = 'header-saved-btn';
+  btn.className = 'ghost header-saved-btn';
+  btn.title = 'Saved items';
+  btn.innerHTML = `${heartSvg(false)}<span>Saved</span><b id="saved-nav-count">${wishlist.size}</b>`;
+
+  if (cartBtn && cartBtn.parentElement === target) {
+    target.insertBefore(btn, cartBtn);
+  } else {
+    target.appendChild(btn);
+  }
+  updateSavedNavBtn();
+}
+
+function toggleSavedFilter() {
+  category = category === '__saved__' ? '' : '__saved__';
+  $$('.chip').forEach((c) => c.classList.toggle('active', c.dataset.cat === category));
+  updateSavedNavBtn();
+  if ($('#view-shop')?.hidden) {
+    show('shop');
+  } else {
+    loadProducts().catch(fail);
+  }
+}
+
 function toggleWishlist(id) {
   const numId = Number(id);
   const added = !wishlist.has(numId);
@@ -91,9 +132,7 @@ function toggleWishlist(id) {
     btn.innerHTML = heartSvg(added);
   });
 
-  const savedCountEl = $('#saved-chip-count');
-  if (savedCountEl) savedCountEl.textContent = wishlist.size;
-
+  updateSavedNavBtn();
   toast(added ? 'Added to saved items' : 'Removed from saved');
 
   if (category === '__saved__') {
@@ -193,14 +232,10 @@ function show(view) {
 async function loadCategories() {
   const cats = await api('/categories');
   const total = cats.reduce((s, c) => s + c.product_count, 0);
-  const regularChips = [{ slug: '', name: 'All', product_count: total }, ...cats]
+  $('#chips').innerHTML = [{ slug: '', name: 'All', product_count: total }, ...cats]
     .map((c) => `<button class="chip ${c.slug === category ? 'active' : ''}" data-cat="${esc(c.slug)}">
       ${esc(trCat(c.name))} <small>${c.product_count}</small></button>`).join('');
-
-  const savedChip = `<button class="chip saved-chip ${category === '__saved__' ? 'active' : ''}" data-cat="__saved__">
-    ♥ Saved <small id="saved-chip-count">${wishlist.size}</small></button>`;
-
-  $('#chips').innerHTML = regularChips + savedChip;
+  updateSavedNavBtn();
 }
 
 async function loadHero() {
@@ -398,6 +433,10 @@ async function loadOrders() {
 
 // ---------- Events ----------
 document.addEventListener('click', (e) => {
+  if (e.target.closest('#header-saved-btn')) {
+    return toggleSavedFilter();
+  }
+
   const currBtn = e.target.closest('[data-curr]');
   if (currBtn) return setCurrency(currBtn.dataset.curr);
 
@@ -413,9 +452,21 @@ document.addEventListener('click', (e) => {
   if (d.view) { e.preventDefault(); show(d.view); }
   else if (d.add) { e.stopPropagation(); addToCart(Number(d.add)).catch(fail); }
   else if (d.open) openProduct(Number(d.open)).catch(fail);
-  else if (d.cat !== undefined) { category = d.cat; $$('.chip').forEach((c) => c.classList.toggle('active', c === t)); loadProducts().catch(fail); }
+  else if (d.cat !== undefined) {
+    category = d.cat;
+    $$('.chip').forEach((c) => c.classList.toggle('active', c === t));
+    updateSavedNavBtn();
+    loadProducts().catch(fail);
+  }
   else if (d.qty) setQty(Number(d.qty), Number(d.to)).catch(fail);
-  else if (d.reset !== undefined) { $('#search').value = ''; category = ''; $('#sort').value = ''; loadCategories(); loadProducts(); }
+  else if (d.reset !== undefined) {
+    $('#search').value = '';
+    category = '';
+    $('#sort').value = '';
+    updateSavedNavBtn();
+    loadCategories();
+    loadProducts();
+  }
   else if (d.close !== undefined) $('#product-modal').close();
   else if (d.tab) {
     $$('.tab').forEach((b) => b.classList.toggle('active', b === t));
@@ -465,6 +516,7 @@ formHandler('#checkout', async (body) => {
 });
 
 ensureCurrencySwitcher();
+ensureHeaderSavedBtn();
 setSession(token, user);
 loadCategories().catch(fail);
 loadHero().catch(() => {});
