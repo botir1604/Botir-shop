@@ -273,6 +273,38 @@ dialog .close { position: absolute; top: 14px; right: 14px; z-index: 1; padding:
 }
 @media (prefers-reduced-motion: reduce) { * { animation: none !important; transition: none !important; } }
 /* ---------- Wishlist (Favorites) ---------- */
+.header-saved-btn {
+  position: relative;
+  color: var(--ink);
+  font-weight: 500;
+  padding: 8px 12px;
+}
+.header-saved-btn .heart-icon {
+  width: 18px;
+  height: 18px;
+  color: #dc2626;
+}
+.header-saved-btn b {
+  min-width: 19px;
+  height: 19px;
+  padding: 0 5px;
+  border-radius: 99px;
+  background: var(--tile);
+  color: var(--ink);
+  font-size: .72rem;
+  display: grid;
+  place-items: center;
+}
+.header-saved-btn.active {
+  background: #fef2f2;
+  color: #dc2626;
+  border-color: #fecaca;
+}
+.header-saved-btn.active b {
+  background: #dc2626;
+  color: #fff;
+}
+
 .wish-btn {
   position: absolute;
   top: 10px;
@@ -311,12 +343,4 @@ dialog .close { position: absolute; top: 14px; right: 14px; z-index: 1; padding:
   color: #dc2626;
   background: #fef2f2;
   border-color: #fecaca;
-}
-.saved-chip.active {
-  background: #dc2626;
-  border-color: #dc2626;
-  color: #fff;
-}
-.saved-chip.active small {
-  color: #fee2e2;
 }
