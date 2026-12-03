@@ -1,6 +1,20 @@
 const $ = (s, el = document) => el.querySelector(s);
 const $$ = (s, el = document) => [...el.querySelectorAll(s)];
-const fmt = (n) => Math.round(n).toLocaleString('en-US').replace(/,/g, ' ') + ' UZS';
+
+// Valyuta sozlamalari (1 INR ≈ 129.5 UZS)
+const UZS_PER_INR = 129.5;
+let currency = localStorage.getItem('currency') === 'INR' ? 'INR' : 'UZS';
+
+function formatMoney(uzsAmount) {
+  const num = Number(uzsAmount) || 0;
+  if (currency === 'INR') {
+    const inr = Math.round(num / UZS_PER_INR);
+    return '₹' + inr.toLocaleString('en-IN').replace(/,/g, ' ');
+  }
+  return Math.round(num).toLocaleString('en-US').replace(/,/g, ' ') + ' UZS';
+}
+
+const fmt = (n) => formatMoney(n);
 const esc = (s) => String(s ?? '').replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
 const icon = (name) => `<svg class="icon"><use href="#i-${name}"/></svg>`;
 const oldPrice = (p) => (p.discount > 0 && p.discount < 100 ? Math.round(p.price / (1 - p.discount / 100) / 1000) * 1000 : 0);
@@ -11,7 +25,6 @@ const fmtDate = (s) => {
   return `${MONTHS[d.getMonth()]} ${d.getDate()}, ${d.getFullYear()}`;
 };
 
-// Agar backend/bazada kategoriyalar hali ham o'zbekcha bo'lsa, avtomatik inglizchaga o'giradi
 const CAT_MAP = {
   Hammasi: 'All',
   Telefonlar: 'Phones',
@@ -32,6 +45,53 @@ try { user = JSON.parse(localStorage.getItem('user') || 'null'); } catch { user 
 let cart = { items: [], total: 0 };
 let products = [];
 let category = '';
+
+// ---------- Currency Switcher ----------
+function ensureCurrencySwitcher() {
+  if ($('#currency-switch')) return updateCurrencyButtons();
+  const target = $('#cart-btn')?.parentElement || $('header .actions') || $('header');
+  if (!target) return;
+
+  const wrap = document.createElement('div');
+  wrap.id = 'currency-switch';
+  wrap.className = 'currency-switch';
+  wrap.innerHTML = `
+    <button type="button" class="curr-btn" data-curr="UZS">UZS</button>
+    <button type="button" class="curr-btn" data-curr="INR">₹ INR</button>
+  `;
+  target.prepend(wrap);
+  updateCurrencyButtons();
+}
+
+function updateCurrencyButtons() {
+  $$('#currency-switch .curr-btn').forEach((btn) => {
+    btn.classList.toggle('active', btn.dataset.curr === currency);
+  });
+}
+
+function rerenderPrices() {
+  updateCurrencyButtons();
+  if (products.length) {
+    const grid = $('#products');
+    if (grid && !$('#view-shop')?.hidden) {
+      grid.innerHTML = products.length ? products.map(cardHtml).join('') : grid.innerHTML;
+    }
+  }
+  if (!$('#view-cart')?.hidden && token) {
+    renderCart(false);
+  }
+  if (!$('#view-orders')?.hidden && token) {
+    loadOrders();
+  }
+}
+
+function setCurrency(next) {
+  if (next !== 'UZS' && next !== 'INR') return;
+  currency = next;
+  localStorage.setItem('currency', currency);
+  rerenderPrices();
+  toast(currency === 'INR' ? 'Switched to Indian Rupee (₹ INR)' : 'Switched to Uzbek Som (UZS)');
+}
 
 // ---------- API ----------
 async function api(path, { method = 'GET', body } = {}) {
@@ -259,6 +319,9 @@ async function loadOrders() {
 
 // ---------- Events ----------
 document.addEventListener('click', (e) => {
+  const currBtn = e.target.closest('[data-curr]');
+  if (currBtn) return setCurrency(currBtn.dataset.curr);
+
   const t = e.target.closest('[data-view], [data-add], [data-open], [data-cat], [data-qty], [data-reset], [data-close], [data-tab]');
   if (!t) return;
   const d = t.dataset;
@@ -316,6 +379,7 @@ formHandler('#checkout', async (body) => {
   show('orders');
 });
 
+ensureCurrencySwitcher();
 setSession(token, user);
 loadCategories().catch(fail);
 loadHero().catch(() => {});
