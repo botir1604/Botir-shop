@@ -1,17 +1,28 @@
 const $ = (s, el = document) => el.querySelector(s);
 const $$ = (s, el = document) => [...el.querySelectorAll(s)];
 
-// Valyuta sozlamalari (1 INR ≈ 129.5 UZS)
-const UZS_PER_INR = 129.5;
-let currency = localStorage.getItem('currency') === 'INR' ? 'INR' : 'UZS';
+// Valyuta sozlamalari (barcha narxlar bazada UZS da deb hisoblanadi)
+const CURRENCIES = {
+  UZS: { label: 'UZS', rateFromUzs: 1, decimals: 0, prefix: '', suffix: ' UZS', locale: 'en-US' },
+  INR: { label: '₹ INR', rateFromUzs: 1 / 129.5, decimals: 0, prefix: '₹', suffix: '', locale: 'en-IN' },
+  USD: { label: '$ USD', rateFromUzs: 1 / 12060, decimals: 2, prefix: '$', suffix: '', locale: 'en-US' },
+};
+
+const savedCurr = localStorage.getItem('currency');
+let currency = CURRENCIES[savedCurr] ? savedCurr : 'UZS';
 
 function formatMoney(uzsAmount) {
   const num = Number(uzsAmount) || 0;
-  if (currency === 'INR') {
-    const inr = Math.round(num / UZS_PER_INR);
-    return '₹' + inr.toLocaleString('en-IN').replace(/,/g, ' ');
-  }
-  return Math.round(num).toLocaleString('en-US').replace(/,/g, ' ') + ' UZS';
+  const cfg = CURRENCIES[currency] || CURRENCIES.UZS;
+  const converted = num * cfg.rateFromUzs;
+  const factor = 10 ** cfg.decimals;
+  const rounded = Math.round(converted * factor) / factor;
+
+  const formattedNum = cfg.decimals > 0
+    ? rounded.toLocaleString(cfg.locale, { minimumFractionDigits: cfg.decimals, maximumFractionDigits: cfg.decimals }).replace(/,/g, ' ')
+    : Math.round(rounded).toLocaleString(cfg.locale).replace(/,/g, ' ');
+
+  return `${cfg.prefix}${formattedNum}${cfg.suffix}`;
 }
 
 const fmt = (n) => formatMoney(n);
@@ -55,10 +66,9 @@ function ensureCurrencySwitcher() {
   const wrap = document.createElement('div');
   wrap.id = 'currency-switch';
   wrap.className = 'currency-switch';
-  wrap.innerHTML = `
-    <button type="button" class="curr-btn" data-curr="UZS">UZS</button>
-    <button type="button" class="curr-btn" data-curr="INR">₹ INR</button>
-  `;
+  wrap.innerHTML = Object.entries(CURRENCIES)
+    .map(([code, cfg]) => `<button type="button" class="curr-btn" data-curr="${code}">${esc(cfg.label)}</button>`)
+    .join('');
   target.prepend(wrap);
   updateCurrencyButtons();
 }
@@ -86,11 +96,12 @@ function rerenderPrices() {
 }
 
 function setCurrency(next) {
-  if (next !== 'UZS' && next !== 'INR') return;
+  if (!CURRENCIES[next]) return;
   currency = next;
   localStorage.setItem('currency', currency);
   rerenderPrices();
-  toast(currency === 'INR' ? 'Switched to Indian Rupee (₹ INR)' : 'Switched to Uzbek Som (UZS)');
+  const labels = { UZS: 'Uzbek Som (UZS)', INR: 'Indian Rupee (₹ INR)', USD: 'US Dollar ($ USD)' };
+  toast(`Currency: ${labels[currency] || currency}`);
 }
 
 // ---------- API ----------
