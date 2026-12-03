@@ -514,3 +514,105 @@ body.app-animating .card.card-enter {
   color: var(--ink);
   letter-spacing: .04em;
 }
+/* ---------- AI Haggle & Smart Bundle ---------- */
+.haggle-box {
+  margin-top: 14px;
+  padding: 14px;
+  border-radius: 14px;
+  background: var(--tile);
+  border: 1px solid var(--line);
+  display: grid;
+  gap: 10px;
+}
+
+.haggle-head {
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  gap: 8px;
+  font-weight: 600;
+  font-size: .92rem;
+}
+
+.haggle-timer {
+  font-family: ui-monospace, SFMono-Regular, Menlo, monospace;
+  font-size: .82rem;
+  background: var(--accent-soft);
+  color: var(--ink);
+  padding: 3px 8px;
+  border-radius: 99px;
+}
+
+.haggle-chat {
+  max-height: 150px;
+  overflow-y: auto;
+  display: grid;
+  gap: 8px;
+  font-size: .88rem;
+}
+
+.haggle-msg {
+  padding: 8px 11px;
+  border-radius: 10px;
+  line-height: 1.4;
+}
+
+.haggle-msg.ai {
+  background: var(--surface);
+  border: 1px solid var(--line);
+}
+
+.haggle-msg.user {
+  background: var(--accent-soft);
+  justify-self: end;
+  max-width: 90%;
+}
+
+.haggle-row {
+  display: flex;
+  gap: 8px;
+  flex-wrap: wrap;
+}
+
+.haggle-row input {
+  flex: 1 1 120px;
+  min-width: 0;
+  padding: 9px 11px;
+  border-radius: 10px;
+  border: 1px solid var(--line);
+  background: var(--surface);
+  color: var(--ink);
+  font: inherit;
+}
+
+.bundle-btn {
+  padding: 8px 12px;
+  font-weight: 600;
+}
+
+.bundle-modal {
+  width: min(560px, calc(100% - 28px));
+  background: var(--surface);
+}
+
+.bundle-box {
+  padding: 24px;
+  display: grid;
+  gap: 14px;
+}
+
+.bundle-list {
+  display: grid;
+  gap: 8px;
+}
+
+.bundle-item {
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  gap: 10px;
+  padding: 10px 12px;
+  border-radius: 12px;
+  background: var(--tile);
+  font-size: .9rem;
+}
