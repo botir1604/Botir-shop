@@ -150,6 +150,50 @@ Faqat quyidagi JSON formatda javob qaytar:
       res.status(500).json({ error: err.message });
     }
   });
+  // 3. AI Chatbot (Do'kon yordamchisi)
+  router.post('/chat', async (req, res) => {
+    try {
+      const { message, history = [] } = req.body || {};
+      if (!message?.trim()) {
+        return res.status(400).json({ error: 'Xabar bo‘sh bo‘lmasligi kerak' });
+      }
+
+      const catalog = db
+        .prepare(`
+          SELECT p.id, p.name, p.brand, p.price, p.discount, p.stock, c.name AS category
+          FROM products p
+          LEFT JOIN categories c ON c.id = p.category_id
+          WHERE p.stock > 0
+          LIMIT 30
+        `)
+        .all();
+
+      if (!API_KEY) {
+        return res.json({
+          reply: `Salom! Men Botir Shop yordamchisiman. Siz "${message.trim()}" haqida so‘radingiz. Katalogimizda ${catalog.length} dan ortiq mahsulot bor — kerakli mahsulotni tanlab, AI Haggle orqali narxini kelishishingiz yoki AI Bundle orqali to‘plam yig‘ishingiz mumkin!`,
+        });
+      }
+
+      const sys = `Sen "Botir Shop" onlayn do‘konining yordamchi chatbotisan.
+Do‘kondagi mavjud mahsulotlar:
+${JSON.stringify(catalog)}
+
+Qoidalar:
+1. Xaridorga samimiy, aniq va foydali javob ber (o‘zbek tilida, qisqa va tushunarli).
+2. Mahsulot tavsiya qilsang, nomini va narxini (UZS) aniq ayt.
+3. Agar xaridor narx tushirishni xohlasa, mahsulotni ochib "AI Haggle" dan foydalanishni ayt; agar sovg‘a yoki to‘plam kerak bo‘lsa, "AI Bundle" tugmasini tavsiya et.
+4. Faqat JSON formatda javob qaytar:
+{"reply": "chatbot javobi"}`;
+
+      const prompt = `Oldingi suhbat: ${JSON.stringify(history.slice(-6))}
+Xaridor savoli: "${message.trim()}"`;
+
+      const aiRes = await askGemini(sys, prompt, true);
+      res.json({ reply: aiRes.reply || 'Sizga qanday yordam bera olaman?' });
+    } catch (err) {
+      res.status(500).json({ error: err.message });
+    }
+  });
 
   return router;
 }
