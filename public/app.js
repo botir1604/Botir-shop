@@ -1,15 +1,22 @@
 const $ = (s, el = document) => el.querySelector(s);
 const $$ = (s, el = document) => [...el.querySelectorAll(s)];
 
-const fmt = (n) => `${(Number(n) || 0).toLocaleString('en-US').replace(/,/g, ' ')} UZS`;
-const esc = (s) => String(s ?? '').replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
-const icon = (name) => `<svg class="icon"><use href="#i-${name}"/></svg>`;
-const oldPrice = (p) => (p.discount > 0 && p.discount < 100 ? Math.round(p.price / (1 - p.discount / 100) / 1000) * 1000 : 0);
-const STATUS = { new: 'New', paid: 'Paid', shipped: 'Shipped', delivered: 'Delivered', cancelled: 'Cancelled' };
-const MONTHS = ['Jan', 'Feb', 'Mar', 'Apr', 'May', 'Jun', 'Jul', 'Aug', 'Sep', 'Oct', 'Nov', 'Dec'];
-const fmtDate = (s) => {
-  const d = new Date(s.includes('T') ? s : s.replace(' ', 'T') + 'Z');
-  return `${MONTHS[d.getMonth()]} ${d.getDate()}, ${d.getFullYear()}`;
+const CURRENCIES = {
+  UZS: { label: 'UZS', rateFromUzs: 1, decimals: 0, prefix: '', suffix: ' UZS', locale: 'en-US' },
+  INR: { label: '₹ INR', rateFromUzs: 1 / 129.5, decimals: 0, prefix: '₹', suffix: '', locale: 'en-IN' },
+  USD: { label: '$ USD', rateFromUzs: 1 / 12060, decimals: 2, prefix: '$', suffix: '', locale: 'en-US' },
+};
+
+let currency = CURRENCIES[localStorage.getItem('currency')] ? localStorage.getItem('currency') : 'UZS';
+
+const fmt = (n) => {
+  const num = Number(n) || 0;
+  const cfg = CURRENCIES[currency] || CURRENCIES.UZS;
+  const val = num * cfg.rateFromUzs;
+  const formatted = cfg.decimals > 0
+    ? val.toLocaleString(cfg.locale, { minimumFractionDigits: cfg.decimals, maximumFractionDigits: cfg.decimals }).replace(/,/g, ' ')
+    : Math.round(val).toLocaleString(cfg.locale).replace(/,/g, ' ');
+  return `${cfg.prefix}${formatted}${cfg.suffix}`;
 };
 
 const CAT_MAP = {
