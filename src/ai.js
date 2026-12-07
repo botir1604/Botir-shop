@@ -7,7 +7,7 @@ export function createAiRouter(db) {
 
   async function askGemini(systemInstruction, userPrompt, jsonMode = true) {
     if (!API_KEY) {
-      throw new Error('GEMINI_API_KEY serverda sozlanmagan');
+      throw new Error('GEMINI_API_KEY is not configured on the server');
     }
     const url = `https://generativelanguage.googleapis.com/v1beta/models/${MODEL}:generateContent?key=${API_KEY}`;
     const res = await fetch(url, {
@@ -25,25 +25,23 @@ export function createAiRouter(db) {
 
     const data = await res.json();
     if (!res.ok) {
-      throw new Error(data.error?.message || 'Gemini API xatoligi');
+      throw new Error(data.error?.message || 'Gemini API error');
     }
     const text = data.candidates?.[0]?.content?.parts?.[0]?.text || '{}';
     return jsonMode ? JSON.parse(text) : text;
   }
 
-  // 1. AI Savdolashish (Haggle / Make an Offer)
+  // 1. AI Haggle (Price Negotiation)
   router.post('/haggle', async (req, res) => {
     try {
       const { productId, message, offeredPriceUzs, history = [] } = req.body || {};
       const product = db
         .prepare('SELECT id, name, brand, price, discount, stock FROM products WHERE id = ?')
         .get(Number(productId));
-      if (!product) return res.status(404).json({ error: 'Mahsulot topilmadi' });
+      if (!product) return res.status(404).json({ error: 'Product not found' });
 
-      // Minimal sotish chegarasi (asosiy narxning 86% idan pastga tushmaydi)
       const minPrice = Math.round((product.price * 0.86) / 1000) * 1000;
 
-      // Agar API key hali ulanmagan bo'lsa, aqlli zaxira mantiq ishlaydi
       if (!API_KEY) {
         const offer = Number(offeredPriceUzs) || product.price;
         const accepted = offer >= minPrice;
@@ -52,29 +50,29 @@ export function createAiRouter(db) {
           : Math.round(((product.price + minPrice) / 2) / 1000) * 1000;
         return res.json({
           reply: accepted
-            ? `Kelishdik! "${product.name}" siz uchun ${counter.toLocaleString()} UZS ga tushirildi. 10 daqiqa ichida savatga qo‘shing!`
-            : `Bu narxga bera olmayman, lekin siz uchun eng oxirgi narx — ${counter.toLocaleString()} UZS qilib bera olaman!`,
+            ? `Deal! "${product.name}" is now ${counter.toLocaleString()} UZS for you. Add it to your cart within 10 minutes!`
+            : `I cannot go that low, but I can offer ${counter.toLocaleString()} UZS as my best counter-offer!`,
           accepted,
           agreedPriceUzs: counter,
         });
       }
 
-      const sys = `Sen "Botir Shop" onlayn do‘konining samimiy, aqlli va savdoga usta sotuvchisisan.
-Mahsulot: ${product.name} (${product.brand || ''})
-Hozirgi narx: ${product.price} UZS
-Ombordagi qoldiq: ${product.stock} ta
-Sening eng past minimal narxing (FLOOR_PRICE): ${minPrice} UZS. HECH QACHON ${minPrice} UZS dan arzon narxga rozi bo‘lma!
+      const sys = `You are a friendly, sharp sales negotiator for "OptiCart".
+Product: ${product.name} (${product.brand || ''})
+Current price: ${product.price} UZS
+Stock available: ${product.stock}
+Your strict minimum floor price (FLOOR_PRICE): ${minPrice} UZS. NEVER accept or agree below ${minPrice} UZS!
 
-Qoidalar:
-1. Xaridorning gapi va taklif qilgan narxiga qarab o‘zbek tilida qisqa, jonli va ishontiruvchi javob yoz (2-3 gap).
-2. Agar xaridor taklif qilgan narx >= ${minPrice} bo‘lsa, "accepted": true qil va "agreedPriceUzs" ga o‘sha kelishilgan narxni yoz.
-3. Agar taklif < ${minPrice} bo‘lsa yoki narx aytmagan bo‘lsa, "accepted": false qil va "agreedPriceUzs" ga ${minPrice} va ${product.price} oralig‘idagi jozibali qarshi taklif yoz (1000 ga yaxlitlangan).
-4. Faqat quyidagi JSON formatda javob qaytar:
-{"reply": "sotuvchi javobi", "accepted": true/false, "agreedPriceUzs": 450000}`;
+Rules:
+1. Reply in the SAME language the customer uses in their message or conversation history (e.g. English if English, Uzbek if Uzbek). Keep it concise and engaging (2-3 sentences).
+2. If the customer's offer >= ${minPrice}, set "accepted": true and "agreedPriceUzs" to that agreed price.
+3. If the offer < ${minPrice} or no price was given, set "accepted": false and "agreedPriceUzs" to an attractive counter-offer between ${minPrice} and ${product.price} (rounded to nearest 1000).
+4. Return ONLY valid JSON:
+{"reply": "seller reply", "accepted": true/false, "agreedPriceUzs": 450000}`;
 
-      const prompt = `Oldingi suhbat: ${JSON.stringify(history.slice(-4))}
-Xaridor xabari: "${message || ''}"
-Xaridor taklif qilgan narx (UZS): ${offeredPriceUzs || 'aniq aytilmadi'}`;
+      const prompt = `Conversation history: ${JSON.stringify(history.slice(-4))}
+Customer message: "${message || ''}"
+Customer offered price (UZS): ${offeredPriceUzs || 'not specified'}`;
 
       const aiRes = await askGemini(sys, prompt, true);
       const safePrice = Math.max(
@@ -83,7 +81,7 @@ Xaridor taklif qilgan narx (UZS): ${offeredPriceUzs || 'aniq aytilmadi'}`;
       );
 
       res.json({
-        reply: aiRes.reply || 'Keling, kelishamiz!',
+        reply: aiRes.reply || 'Let us make a deal!',
         accepted: Boolean(aiRes.accepted) && safePrice >= minPrice,
         agreedPriceUzs: safePrice,
       });
@@ -92,7 +90,7 @@ Xaridor taklif qilgan narx (UZS): ${offeredPriceUzs || 'aniq aytilmadi'}`;
     }
   });
 
-  // 2. AI Smart Bundle Builder (Byudjet va vaziyat bo'yicha to'plam)
+  // 2. AI Smart Bundle Builder
   router.post('/bundle', async (req, res) => {
     try {
       const { prompt: userRequest, budgetUzs } = req.body || {};
@@ -110,30 +108,32 @@ Xaridor taklif qilgan narx (UZS): ${offeredPriceUzs || 'aniq aytilmadi'}`;
       if (!API_KEY) {
         const picked = allProducts.filter((p) => p.price <= budget).slice(0, 3);
         return res.json({
-          title: 'Maxsus tanlangan to‘plam',
-          explanation: 'Byudjetingizga mos eng ommabop mahsulotlar tanlandi.',
+          title: 'OptiCart Curated Bundle',
+          explanation: 'Selected top products matching your budget.',
           productIds: picked.map((p) => p.id),
           bundleDiscountPercent: 7,
         });
       }
 
-      const sys = `Sen "Botir Shop" ning shaxsiy xarid maslahatchisisan.
-Xaridor vaziyat va byudjet aytadi. Sening vazifang — quyidagi mavjud mahsulotlar ro‘yxatidan jami narxi byudjetga (${budget} UZS) yaqin yoki undan oshmaydigan 2 tadan 4 tagacha eng mos mahsulot ID larini tanlash.
+      const sys = `You are a personal shopping advisor for "OptiCart".
+Pick 2 to 4 matching product IDs from the available store catalog whose total stays close to or within the customer's budget (${budget} UZS).
 
-Mavjud mahsulotlar:
+Available products:
 ${JSON.stringify(allProducts)}
 
-Faqat quyidagi JSON formatda javob qaytar:
+Rules:
+1. Write "title" and "explanation" in the SAME language as the customer's request.
+2. Return ONLY valid JSON:
 {
-  "title": "To‘plam uchun qisqa chiroyli nom",
-  "explanation": "Nega aynan shu mahsulotlar tanlangani haqida 2 gaplik o‘zbekcha tavsiya",
+  "title": "Short bundle title",
+  "explanation": "2-sentence explanation of why these items fit",
   "productIds": [1, 5, 12],
   "bundleDiscountPercent": 8
 }`;
 
       const aiRes = await askGemini(
         sys,
-        `Xaridor so‘rovi: "${userRequest}". Maksimal byudjet: ${budget} UZS.`,
+        `Customer request: "${userRequest}". Max budget: ${budget} UZS.`,
         true
       );
       const validIds = (aiRes.productIds || [])
@@ -141,8 +141,8 @@ Faqat quyidagi JSON formatda javob qaytar:
         .filter((id) => allProducts.some((p) => p.id === id));
 
       res.json({
-        title: aiRes.title || 'AI Tavsiya To‘plami',
-        explanation: aiRes.explanation || 'Sizning so‘rovingiz asosida eng yaxshi mahsulotlar jamlandi.',
+        title: aiRes.title || 'OptiCart Smart Bundle',
+        explanation: aiRes.explanation || 'Best matching items selected for your request.',
         productIds: validIds,
         bundleDiscountPercent: Math.min(15, Math.max(5, Number(aiRes.bundleDiscountPercent) || 7)),
       });
@@ -150,12 +150,13 @@ Faqat quyidagi JSON formatda javob qaytar:
       res.status(500).json({ error: err.message });
     }
   });
-  // 3. AI Chatbot (Do'kon yordamchisi)
+
+  // 3. AI Chatbot (OptiCart Shopping Assistant)
   router.post('/chat', async (req, res) => {
     try {
       const { message, history = [] } = req.body || {};
       if (!message?.trim()) {
-        return res.status(400).json({ error: 'Xabar bo‘sh bo‘lmasligi kerak' });
+        return res.status(400).json({ error: 'Message cannot be empty' });
       }
 
       const catalog = db
@@ -170,26 +171,26 @@ Faqat quyidagi JSON formatda javob qaytar:
 
       if (!API_KEY) {
         return res.json({
-          reply: `Salom! Men Botir Shop yordamchisiman. Siz "${message.trim()}" haqida so‘radingiz. Katalogimizda ${catalog.length} dan ortiq mahsulot bor — kerakli mahsulotni tanlab, AI Haggle orqali narxini kelishishingiz yoki AI Bundle orqali to‘plam yig‘ishingiz mumkin!`,
+          reply: `Hi! I am the OptiCart assistant. We have ${catalog.length}+ products in stock. Open any product for AI Haggle or click AI Bundle for smart recommendations.`,
         });
       }
 
-      const sys = `Sen "Botir Shop" onlayn do‘konining yordamchi chatbotisan.
-Do‘kondagi mavjud mahsulotlar:
+      const sys = `You are the helpful shopping assistant for "OptiCart".
+Available store products:
 ${JSON.stringify(catalog)}
 
-Qoidalar:
-1. Xaridorga samimiy, aniq va foydali javob ber (o‘zbek tilida, qisqa va tushunarli).
-2. Mahsulot tavsiya qilsang, nomini va narxini (UZS) aniq ayt.
-3. Agar xaridor narx tushirishni xohlasa, mahsulotni ochib "AI Haggle" dan foydalanishni ayt; agar sovg‘a yoki to‘plam kerak bo‘lsa, "AI Bundle" tugmasini tavsiya et.
-4. Faqat JSON formatda javob qaytar:
-{"reply": "chatbot javobi"}`;
+Rules:
+1. Always reply in the SAME language the customer uses in their latest message (e.g. if they write in English, reply in English; if in Uzbek, reply in Uzbek).
+2. Keep answers concise, friendly, and helpful. Mention exact product names and prices in UZS when recommending items.
+3. If the customer wants a discount, suggest opening the product to use "AI Haggle"; if they need a gift or setup, suggest "AI Bundle".
+4. Return ONLY valid JSON in this exact format:
+{"reply": "assistant response"}`;
 
-      const prompt = `Oldingi suhbat: ${JSON.stringify(history.slice(-6))}
-Xaridor savoli: "${message.trim()}"`;
+      const prompt = `Recent conversation: ${JSON.stringify(history.slice(-6))}
+Customer message: "${message.trim()}"`;
 
       const aiRes = await askGemini(sys, prompt, true);
-      res.json({ reply: aiRes.reply || 'Sizga qanday yordam bera olaman?' });
+      res.json({ reply: aiRes.reply || 'How can I help you?' });
     } catch (err) {
       res.status(500).json({ error: err.message });
     }
