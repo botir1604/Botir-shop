@@ -7,7 +7,7 @@ const CURRENCIES = {
   USD: { label: '$ USD', rateFromUzs: 1 / 12060, decimals: 2, prefix: '$', suffix: '', locale: 'en-US' },
 };
 
-let currency = CURRENCIES[localStorage.getItem('currency')] ? localStorage.getItem('currency') : 'UZS';
+let currency = CURRENCIES[localStorage.getItem('currency')] ? localStorage.getItem('currency') : 'USD';
 
 const fmt = (n) => {
   const num = Number(n) || 0;
