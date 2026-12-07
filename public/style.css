@@ -706,3 +706,15 @@ body.app-animating .card.card-enter {
   color: var(--ink);
   font: inherit;
 }
+/* Rasmdagidek sokin, to‘q ko‘k-kulrang banner uslubi */
+.hero,
+.banner {
+  background: linear-gradient(135deg, #2d3741 0%, #232b33 100%);
+  color: #ffffff;
+  border-radius: 18px;
+}
+
+.hero p,
+.banner p {
+  color: rgba(255, 255, 255, 0.78);
+}
