@@ -1,31 +1,7 @@
 const $ = (s, el = document) => el.querySelector(s);
 const $$ = (s, el = document) => [...el.querySelectorAll(s)];
 
-// Valyuta sozlamalari (barcha narxlar bazada UZS da deb hisoblanadi)
-const CURRENCIES = {
-  UZS: { label: 'UZS', rateFromUzs: 1, decimals: 0, prefix: '', suffix: ' UZS', locale: 'en-US' },
-  INR: { label: '₹ INR', rateFromUzs: 1 / 129.5, decimals: 0, prefix: '₹', suffix: '', locale: 'en-IN' },
-  USD: { label: '$ USD', rateFromUzs: 1 / 12060, decimals: 2, prefix: '$', suffix: '', locale: 'en-US' },
-};
-
-const savedCurr = localStorage.getItem('currency');
-let currency = CURRENCIES[savedCurr] ? savedCurr : 'UZS';
-
-function formatMoney(uzsAmount) {
-  const num = Number(uzsAmount) || 0;
-  const cfg = CURRENCIES[currency] || CURRENCIES.UZS;
-  const converted = num * cfg.rateFromUzs;
-  const factor = 10 ** cfg.decimals;
-  const rounded = Math.round(converted * factor) / factor;
-
-  const formattedNum = cfg.decimals > 0
-    ? rounded.toLocaleString(cfg.locale, { minimumFractionDigits: cfg.decimals, maximumFractionDigits: cfg.decimals }).replace(/,/g, ' ')
-    : Math.round(rounded).toLocaleString(cfg.locale).replace(/,/g, ' ');
-
-  return `${cfg.prefix}${formattedNum}${cfg.suffix}`;
-}
-
-const fmt = (n) => formatMoney(n);
+const fmt = (n) => `${(Number(n) || 0).toLocaleString('en-US').replace(/,/g, ' ')} UZS`;
 const esc = (s) => String(s ?? '').replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
 const icon = (name) => `<svg class="icon"><use href="#i-${name}"/></svg>`;
 const oldPrice = (p) => (p.discount > 0 && p.discount < 100 ? Math.round(p.price / (1 - p.discount / 100) / 1000) * 1000 : 0);
@@ -56,137 +32,7 @@ try { user = JSON.parse(localStorage.getItem('user') || 'null'); } catch { user 
 let cart = { items: [], total: 0 };
 let products = [];
 let category = '';
-let isInitialLoad = true;
-
-// ---------- Wishlist (Saralanganlar) ----------
-let wishlist = new Set();
-try {
-  const saved = JSON.parse(localStorage.getItem('wishlist') || '[]');
-  if (Array.isArray(saved)) wishlist = new Set(saved.map(Number));
-} catch {
-  wishlist = new Set();
-}
-
-function saveWishlist() {
-  localStorage.setItem('wishlist', JSON.stringify([...wishlist]));
-}
-
-function heartSvg(active) {
-  return `<svg viewBox="0 0 24 24" class="heart-icon" aria-hidden="true">
-    <path d="M12 21.35l-1.45-1.32C5.4 15.36 2 12.28 2 8.5 2 5.42 4.42 3 7.5 3c1.74 0 3.41.81 4.5 2.09C13.09 3.81 14.76 3 16.5 3 19.58 3 22 5.42 22 8.5c0 3.78-3.4 6.86-8.55 11.54L12 21.35z"
-      fill="${active ? 'currentColor' : 'none'}" stroke="currentColor" stroke-width="2"/>
-  </svg>`;
-}
-
-function updateSavedNavBtn() {
-  const btn = $('#header-saved-btn');
-  if (!btn) return;
-  const active = category === '__saved__';
-  btn.classList.toggle('active', active);
-  const countEl = $('#saved-nav-count');
-  if (countEl) countEl.textContent = wishlist.size;
-}
-
-function ensureHeaderSavedBtn() {
-  if ($('#header-saved-btn')) return updateSavedNavBtn();
-  const cartBtn = $('#cart-btn');
-  const target = cartBtn?.parentElement || $('header .actions') || $('header');
-  if (!target) return;
-
-  const btn = document.createElement('button');
-  btn.type = 'button';
-  btn.id = 'header-saved-btn';
-  btn.className = 'ghost header-saved-btn';
-  btn.title = 'Saved items';
-  btn.innerHTML = `${heartSvg(false)}<span>Saved</span><b id="saved-nav-count">${wishlist.size}</b>`;
-
-  if (cartBtn && cartBtn.parentElement === target) {
-    target.insertBefore(btn, cartBtn);
-  } else {
-    target.appendChild(btn);
-  }
-  updateSavedNavBtn();
-}
-
-function toggleSavedFilter() {
-  category = category === '__saved__' ? '' : '__saved__';
-  $$('.chip').forEach((c) => c.classList.toggle('active', c.dataset.cat === category));
-  updateSavedNavBtn();
-  if ($('#view-shop')?.hidden) {
-    show('shop');
-  } else {
-    loadProducts().catch(fail);
-  }
-}
-
-function toggleWishlist(id) {
-  const numId = Number(id);
-  const added = !wishlist.has(numId);
-  if (added) wishlist.add(numId);
-  else wishlist.delete(numId);
-  saveWishlist();
-
-  $$(`[data-wish="${numId}"]`).forEach((btn) => {
-    btn.classList.toggle('active', added);
-    btn.setAttribute('aria-pressed', String(added));
-    btn.title = added ? 'Remove from saved' : 'Save to wishlist';
-    btn.innerHTML = heartSvg(added);
-  });
-
-  updateSavedNavBtn();
-  toast(added ? 'Added to saved items' : 'Removed from saved');
-
-  if (category === '__saved__') {
-    loadProducts().catch(fail);
-  }
-}
-
-// ---------- Currency Switcher ----------
-function ensureCurrencySwitcher() {
-  if ($('#currency-switch')) return updateCurrencyButtons();
-  const target = $('#cart-btn')?.parentElement || $('header .actions') || $('header');
-  if (!target) return;
-
-  const wrap = document.createElement('div');
-  wrap.id = 'currency-switch';
-  wrap.className = 'currency-switch';
-  wrap.innerHTML = Object.entries(CURRENCIES)
-    .map(([code, cfg]) => `<button type="button" class="curr-btn" data-curr="${code}">${esc(cfg.label)}</button>`)
-    .join('');
-  target.prepend(wrap);
-  updateCurrencyButtons();
-}
-
-function updateCurrencyButtons() {
-  $$('#currency-switch .curr-btn').forEach((btn) => {
-    btn.classList.toggle('active', btn.dataset.curr === currency);
-  });
-}
-
-function rerenderPrices() {
-  updateCurrencyButtons();
-  if (products.length) {
-    const grid = $('#products');
-    if (grid && !$('#view-shop')?.hidden) {
-      grid.innerHTML = products.length ? products.map(cardHtml).join('') : grid.innerHTML;
-    }
-  }
-  if (!$('#view-cart')?.hidden && token) {
-    renderCart(false);
-  }
-  if (!$('#view-orders')?.hidden && token) {
-    loadOrders();
-  }
-}
-
-function setCurrency(next) {
-  if (!CURRENCIES[next]) return;
-  currency = next;
-  localStorage.setItem('currency', currency);
-  rerenderPrices();
-  const labels = { UZS: 'Uzbek Som (UZS)', INR: 'Indian Rupee (₹ INR)', USD: 'US Dollar ($ USD)' };
-  toast(`Currency: ${labels[currency] || currency}`);
-}
+let onProductOpened = null;
 
 // ---------- API ----------
 async function api(path, { method = 'GET', body } = {}) {
@@ -204,6 +50,7 @@ async function api(path, { method = 'GET', body } = {}) {
 
 function toast(msg, error = false) {
   const t = $('#toast');
+  if (!t) return;
   t.textContent = msg;
   t.className = error ? 'error' : '';
   t.hidden = false;
@@ -217,7 +64,8 @@ function setSession(t, u = null) {
   if (t) { localStorage.setItem('token', t); localStorage.setItem('user', JSON.stringify(u)); }
   else { localStorage.removeItem('token'); localStorage.removeItem('user'); }
   document.body.classList.toggle('logged-in', !!t);
-  $('#user-name').textContent = u?.name ?? '';
+  const nameEl = $('#user-name');
+  if (nameEl) nameEl.textContent = u?.name ?? '';
   refreshCart();
 }
 
@@ -236,7 +84,6 @@ async function loadCategories() {
   $('#chips').innerHTML = [{ slug: '', name: 'All', product_count: total }, ...cats]
     .map((c) => `<button class="chip ${c.slug === category ? 'active' : ''}" data-cat="${esc(c.slug)}">
       ${esc(trCat(c.name))} <small>${c.product_count}</small></button>`).join('');
-  updateSavedNavBtn();
 }
 
 async function loadHero() {
@@ -251,15 +98,10 @@ async function loadHero() {
 function cardHtml(p) {
   const old = oldPrice(p);
   const low = p.stock > 0 && p.stock <= 5;
-  const saved = wishlist.has(Number(p.id));
   return `
   <article class="card" data-open="${p.id}">
     <div class="card-img">
       ${p.discount > 0 ? `<span class="badge">−${p.discount}%</span>` : ''}
-      <button type="button" class="wish-btn ${saved ? 'active' : ''}" data-wish="${p.id}"
-        aria-label="Save item" aria-pressed="${saved}" title="${saved ? 'Remove from saved' : 'Save to wishlist'}">
-        ${heartSvg(saved)}
-      </button>
       ${p.image_url ? `<img src="${esc(p.image_url)}" alt="${esc(p.name)}" loading="lazy">` : ''}
     </div>
     <div class="card-body">
@@ -281,38 +123,24 @@ function cardHtml(p) {
 async function loadProducts() {
   const grid = $('#products');
   if (!products.length) grid.innerHTML = '<div class="skeleton card-sk"></div>'.repeat(8);
-  const isSavedTab = category === '__saved__';
   const params = new URLSearchParams({
     q: $('#search').value.trim(),
-    category: isSavedTab ? '' : category,
+    category,
     sort: $('#sort').value,
   });
-  let list = await api('/products?' + params);
-  if (isSavedTab) {
-    list = list.filter((p) => wishlist.has(Number(p.id)));
-  }
-  products = list;
+  products = await api('/products?' + params);
   $('#result-count').textContent = `${products.length} ${products.length === 1 ? 'product' : 'products'}`;
   grid.innerHTML = products.length ? products.map(cardHtml).join('') : `
     <div class="empty" style="grid-column:1/-1">${icon('search')}
-      <p>${isSavedTab ? 'You have no saved items yet. Tap the heart icon on any product!' : 'Nothing found. Try searching with another keyword.'}</p>
-      <button data-reset>${isSavedTab ? 'Browse all products' : 'Clear filters'}</button></div>`;
-
-  if (isInitialLoad && products.length) {
-    isInitialLoad = false;
-    $$('.card', grid).forEach((card, idx) => {
-      card.classList.add('card-enter');
-      card.style.setProperty('--stagger', `${Math.min(idx, 8) * 35}ms`);
-    });
-  }
+      <p>Nothing found. Try searching with another keyword.</p>
+      <button data-reset>Clear filters</button></div>`;
 }
 
-// ---------- Product modal ----------
+// ---------- Product Modal ----------
 async function openProduct(id) {
   const p = await api(`/products/${id}`);
   const imgs = p.images?.length ? p.images : [p.image_url].filter(Boolean);
   const old = oldPrice(p);
-  const saved = wishlist.has(Number(p.id));
   let qty = 1;
   $('#product-detail').innerHTML = `
     <div class="detail">
@@ -336,9 +164,6 @@ async function openProduct(id) {
         </div>
         <div class="buy-row">
           <div class="stepper"><button data-step="-1" aria-label="Decrease">−</button><span id="qty">1</span><button data-step="1" aria-label="Increase">+</button></div>
-          <button type="button" class="wish-modal-btn ${saved ? 'active' : ''}" data-wish="${p.id}" aria-pressed="${saved}" title="Save to wishlist">
-            ${heartSvg(saved)}
-          </button>
           <button class="primary" id="modal-add" ${p.stock ? '' : 'disabled'}>${icon('cart')}Add to Cart</button>
         </div>
       </div>
@@ -347,7 +172,6 @@ async function openProduct(id) {
   root.onclick = async (e) => {
     const b = e.target.closest('button');
     if (!b) return;
-    if (b.dataset.wish) return;
     if (b.dataset.img) {
       $('#main-img').src = b.dataset.img;
       $$('.thumbs button', root).forEach((t) => t.classList.toggle('active', t === b));
@@ -359,6 +183,7 @@ async function openProduct(id) {
     }
   };
   $('#product-modal').showModal();
+  onProductOpened?.(p);
 }
 
 // ---------- Cart ----------
@@ -442,19 +267,6 @@ async function loadOrders() {
 
 // ---------- Events ----------
 document.addEventListener('click', (e) => {
-  if (e.target.closest('#header-saved-btn')) {
-    return toggleSavedFilter();
-  }
-
-  const currBtn = e.target.closest('[data-curr]');
-  if (currBtn) return setCurrency(currBtn.dataset.curr);
-
-  const wishBtn = e.target.closest('[data-wish]');
-  if (wishBtn) {
-    e.stopPropagation();
-    return toggleWishlist(wishBtn.dataset.wish);
-  }
-
   const t = e.target.closest('[data-view], [data-add], [data-open], [data-cat], [data-qty], [data-reset], [data-close], [data-tab]');
   if (!t) return;
   const d = t.dataset;
@@ -464,7 +276,6 @@ document.addEventListener('click', (e) => {
   else if (d.cat !== undefined) {
     category = d.cat;
     $$('.chip').forEach((c) => c.classList.toggle('active', c === t));
-    updateSavedNavBtn();
     loadProducts().catch(fail);
   }
   else if (d.qty) setQty(Number(d.qty), Number(d.to)).catch(fail);
@@ -472,7 +283,6 @@ document.addEventListener('click', (e) => {
     $('#search').value = '';
     category = '';
     $('#sort').value = '';
-    updateSavedNavBtn();
     loadCategories();
     loadProducts();
   }
@@ -524,222 +334,11 @@ formHandler('#checkout', async (body) => {
   show('orders');
 });
 
-if (!window.matchMedia('(prefers-reduced-motion: reduce)').matches) {
-  document.body.classList.add('app-animating');
-  setTimeout(() => document.body.classList.remove('app-animating'), 1200);
-}
-
-ensureCurrencySwitcher();
-ensureHeaderSavedBtn();
-setSession(token, user);
-loadCategories().catch(fail);
-loadHero().catch(() => {});
-show('shop');
-// ---------- Goal Promo Mini-Game ----------
+// ---------- OptiCart AI Haggle & Smart Bundle ----------
 (() => {
-  const PROMOS = [
-    { code: 'BOTIR10', desc: '10% off on your order' },
-    { code: 'GOAL15', desc: '15% special football discount' },
-    { code: 'STRIKER20', desc: '20% VIP goal reward' },
-  ];
-
-  let shotsLeft = 3;
-  let goals = 0;
-  let shooting = false;
-  let wonPromo = null;
-
-  function ensureGameUI() {
-    if ($('#game-modal')) return;
-
-    const cartBtn = $('#cart-btn');
-    const headerTarget = cartBtn?.parentElement || $('header .actions') || $('header');
-    if (headerTarget && !$('#goal-game-btn')) {
-      const btn = document.createElement('button');
-      btn.type = 'button';
-      btn.id = 'goal-game-btn';
-      btn.className = 'ghost game-btn';
-      btn.title = 'Score a goal to win a promo code';
-      btn.innerHTML = '<span>⚽ Goal Promo</span>';
-      if (cartBtn && cartBtn.parentElement === headerTarget) {
-        headerTarget.insertBefore(btn, cartBtn);
-      } else {
-        headerTarget.appendChild(btn);
-      }
-    }
-
-    const dlg = document.createElement('dialog');
-    dlg.id = 'game-modal';
-    dlg.className = 'game-modal';
-    dlg.innerHTML = `
-      <button type="button" class="close" id="game-close" aria-label="Close">✕</button>
-      <div class="game-box">
-        <div class="game-top">
-          <h3>⚽ Score a Goal, Win a Promo!</h3>
-          <div class="game-stats">
-            <span id="game-shots">Shots: 3</span>
-            <span id="game-goals">Goals: 0</span>
-          </div>
-        </div>
-
-        <div class="pitch">
-          <div class="goal-frame"></div>
-          <div class="keeper" id="game-keeper">🧤</div>
-          <div class="ball" id="game-ball">⚽</div>
-        </div>
-
-        <div class="game-msg" id="game-msg">Choose a direction to shoot!</div>
-
-        <div class="shot-controls" id="shot-controls">
-          <button type="button" data-shot="left">⬅ Left</button>
-          <button type="button" data-shot="center">⬆ Center</button>
-          <button type="button" data-shot="right">Right ➡</button>
-        </div>
-
-        <div class="promo-box" id="promo-box" hidden>
-          <div>
-            <div class="promo-code" id="promo-code-text"></div>
-            <small class="muted" id="promo-desc-text"></small>
-          </div>
-          <button type="button" class="primary" id="copy-promo-btn">Copy</button>
-        </div>
-
-        <button type="button" class="block" id="game-reset-btn" hidden>Play Again</button>
-      </div>
-    `;
-    document.body.appendChild(dlg);
-
-    dlg.addEventListener('click', (e) => {
-      if (e.target === dlg) dlg.close();
-    });
-    $('#game-close').addEventListener('click', () => dlg.close());
-
-    $('#shot-controls').addEventListener('click', (e) => {
-      const b = e.target.closest('[data-shot]');
-      if (b && !shooting && shotsLeft > 0) takeShot(b.dataset.shot);
-    });
-
-    $('#copy-promo-btn').addEventListener('click', async () => {
-      if (!wonPromo) return;
-      try {
-        await navigator.clipboard.writeText(wonPromo.code);
-        toast(`Copied: ${wonPromo.code}`);
-      } catch {
-        toast(`Promo code: ${wonPromo.code}`);
-      }
-    });
-
-    $('#game-reset-btn').addEventListener('click', resetGame);
-  }
-
-  function resetGame() {
-    shotsLeft = 3;
-    goals = 0;
-    shooting = false;
-    wonPromo = null;
-    $('#game-shots').textContent = 'Shots: 3';
-    $('#game-goals').textContent = 'Goals: 0';
-    $('#game-msg').textContent = 'Choose a direction to shoot!';
-    $('#game-msg').className = 'game-msg';
-    $('#promo-box').hidden = true;
-    $('#game-reset-btn').hidden = true;
-    $$('#shot-controls button').forEach((b) => (b.disabled = false));
-    resetPositions();
-  }
-
-  function resetPositions() {
-    const ball = $('#game-ball');
-    const keeper = $('#game-keeper');
-    if (!ball || !keeper) return;
-    ball.style.transition = 'none';
-    keeper.style.transition = 'none';
-    ball.style.left = '50%';
-    ball.style.bottom = '18px';
-    ball.style.transform = 'translateX(-50%) scale(1) rotate(0deg)';
-    keeper.style.left = '50%';
-    keeper.style.transform = 'translateX(-50%) rotate(0deg)';
-    requestAnimationFrame(() => {
-      ball.style.transition = '';
-      keeper.style.transition = '';
-    });
-  }
-
-  function takeShot(dir) {
-    shooting = true;
-    $$('#shot-controls button').forEach((b) => (b.disabled = true));
-    shotsLeft -= 1;
-    $('#game-shots').textContent = `Shots: ${shotsLeft}`;
-
-    const dirs = ['left', 'center', 'right'];
-    const keeperDir = dirs[Math.floor(Math.random() * dirs.length)];
-    const xMap = { left: '28%', center: '50%', right: '72%' };
-
-    const ball = $('#game-ball');
-    const keeper = $('#game-keeper');
-    const msg = $('#game-msg');
-
-    keeper.style.left = xMap[keeperDir];
-    keeper.style.transform = `translateX(-50%) rotate(${keeperDir === 'left' ? '-18deg' : keeperDir === 'right' ? '18deg' : '0deg'})`;
-
-    ball.style.left = xMap[dir];
-    ball.style.bottom = '132px';
-    ball.style.transform = 'translateX(-50%) scale(0.86) rotate(360deg)';
-
-    const isGoal = dir !== keeperDir;
-
-    setTimeout(() => {
-      if (isGoal) {
-        goals += 1;
-        $('#game-goals').textContent = `Goals: ${goals}`;
-        msg.textContent = 'GOAL! You unlocked a promo code!';
-        msg.className = 'game-msg goal';
-
-        if (!wonPromo) {
-          wonPromo = PROMOS[Math.min(goals - 1, PROMOS.length - 1)] || PROMOS[0];
-          $('#promo-code-text').textContent = wonPromo.code;
-          $('#promo-desc-text').textContent = wonPromo.desc;
-          $('#promo-box').hidden = false;
-        }
-      } else {
-        msg.textContent = 'Saved by the keeper! Try another angle.';
-        msg.className = 'game-msg miss';
-      }
-
-      if (shotsLeft > 0) {
-        setTimeout(() => {
-          resetPositions();
-          shooting = false;
-          $$('#shot-controls button').forEach((b) => (b.disabled = false));
-        }, 650);
-      } else {
-        shooting = false;
-        $('#game-reset-btn').hidden = false;
-        if (!wonPromo) {
-          msg.textContent = 'Out of shots! Hit Play Again to try for a promo.';
-        }
-      }
-    }, 400);
-  }
-
-  ensureGameUI();
-
-  document.addEventListener('click', (e) => {
-    if (e.target.closest('#goal-game-btn')) {
-      resetGame();
-      $('#game-modal')?.showModal();
-    }
-  });
-})();
-// ---------- AI Haggle & Smart Bundle ----------
-(() => {
-  let activeDeal = null; // { productId, priceUzs, expiresAt }
+  let activeDeal = null;
   let haggleHistory = [];
   let timerInterval = null;
-
-  function toUzs(amountInCurrentCurr) {
-    const val = Number(amountInCurrentCurr) || 0;
-    const cfg = CURRENCIES[currency] || CURRENCIES.UZS;
-    return Math.round(val / cfg.rateFromUzs);
-  }
 
   function startDealTimer(el) {
     clearInterval(timerInterval);
@@ -759,24 +358,27 @@ show('shop');
     timerInterval = setInterval(tick, 1000);
   }
 
-  function attachHaggleToModal(productId, basePriceUzs) {
+  function attachHaggleToModal(product) {
     const info = $('#product-detail .info');
     if (!info || $('#ai-haggle-box', info)) return;
 
+    const productId = Number(product.id);
+    const basePriceUzs = Number(product.price) || 0;
     haggleHistory = [];
+
     const box = document.createElement('div');
     box.id = 'ai-haggle-box';
     box.className = 'haggle-box';
     box.innerHTML = `
       <div class="haggle-head">
-        <span>🤝 AI Haggle (Make an Offer)</span>
+        <span>🤝 OptiCart AI Haggle</span>
         <span class="haggle-timer" id="haggle-timer" hidden></span>
       </div>
       <div class="haggle-chat" id="haggle-chat">
-        <div class="haggle-msg ai">Name your price or tell me why you deserve a deal on this item!</div>
+        <div class="haggle-msg ai">Name your price or tell me why you deserve a deal on ${esc(product.name)}!</div>
       </div>
       <div class="haggle-row">
-        <input type="number" id="haggle-offer-input" placeholder="Your offer (${currency})" min="1" step="any">
+        <input type="number" id="haggle-offer-input" placeholder="Your offer (UZS)" min="1" step="any">
         <input type="text" id="haggle-msg-input" placeholder="e.g. Student here, can you do better?">
         <button type="button" class="primary" id="haggle-send-btn">Offer</button>
       </div>
@@ -784,7 +386,7 @@ show('shop');
     `;
     info.appendChild(box);
 
-    if (activeDeal && Number(activeDeal.productId) === Number(productId) && activeDeal.expiresAt > Date.now()) {
+    if (activeDeal && Number(activeDeal.productId) === productId && activeDeal.expiresAt > Date.now()) {
       const addBtn = $('#haggle-add-btn', box);
       const timerEl = $('#haggle-timer', box);
       addBtn.hidden = false;
@@ -796,7 +398,7 @@ show('shop');
     const sendOffer = async () => {
       const offerRaw = Number($('#haggle-offer-input', box).value);
       const msgText = $('#haggle-msg-input', box).value.trim();
-      const offerUzs = offerRaw > 0 ? toUzs(offerRaw) : Math.round(basePriceUzs * 0.9);
+      const offerUzs = offerRaw > 0 ? Math.round(offerRaw) : Math.round(basePriceUzs * 0.9);
       const chat = $('#haggle-chat', box);
       const btn = $('#haggle-send-btn', box);
 
@@ -845,27 +447,24 @@ show('shop');
     });
   }
 
-  const origOpenProduct = window.openProduct;
-  if (typeof origOpenProduct === 'function') {
-    window.openProduct = async function (id) {
-      await origOpenProduct(id);
-      const p = products.find((item) => Number(item.id) === Number(id));
-      attachHaggleToModal(Number(id), p?.price || 100000);
-    };
-  }
+  onProductOpened = (p) => attachHaggleToModal(p);
 
   function ensureBundleUI() {
     if ($('#bundle-modal')) return;
+
     const cartBtn = $('#cart-btn');
-    const target = cartBtn?.parentElement || $('header .actions') || $('header');
-    if (target && !$('#ai-bundle-btn')) {
+    const headerTarget = cartBtn?.parentElement || $('header .actions') || $('header');
+    if (headerTarget && !$('#ai-bundle-btn')) {
       const btn = document.createElement('button');
       btn.type = 'button';
       btn.id = 'ai-bundle-btn';
       btn.className = 'ghost bundle-btn';
-      btn.innerHTML = '<span>🎁 AI Bundle</span>';
-      if (cartBtn && cartBtn.parentElement === target) target.insertBefore(btn, cartBtn);
-      else target.appendChild(btn);
+      btn.innerHTML = '<span>✨ AI Bundle</span>';
+      if (cartBtn && cartBtn.parentElement === headerTarget) {
+        headerTarget.insertBefore(btn, cartBtn);
+      } else {
+        headerTarget.appendChild(btn);
+      }
     }
 
     const dlg = document.createElement('dialog');
@@ -874,63 +473,158 @@ show('shop');
     dlg.innerHTML = `
       <button type="button" class="close" id="bundle-close" aria-label="Close">✕</button>
       <div class="bundle-box">
-        <h3>🎁 AI Smart Bundle Builder</h3>
-        <p class="muted">Describe the occasion and your budget — AI picks matching items from the store.</p>
-        <input type="text" id="bundle-prompt" placeholder="e.g. Gift for a tech student or everyday setup">
-        <input type="number" id="bundle-budget" placeholder="Budget in ${currency} (e.g. 500000)" min="1" step="any">
-        <button type="button" class="primary" id="bundle-generate-btn">Build Smart Bundle</button>
-        <div id="bundle-result" hidden>
-          <h4 id="bundle-title"></h4>
-          <p class="muted" id="bundle-explain"></p>
-          <div class="bundle-list" id="bundle-items"></div>
-          <button type="button" class="primary block" id="bundle-add-all" style="margin-top:10px">Add Bundle to Cart</button>
+        <div>
+          <h3>✨ OptiCart AI Smart Bundle Builder</h3>
+          <p class="muted" style="margin:4px 0 0">Describe the occasion and your budget — AI picks matching items from the store.</p>
         </div>
+        <form id="bundle-form" style="display:grid;gap:10px">
+          <input type="text" id="bundle-prompt" placeholder="e.g. birthday gift, study setup, travel kit" required>
+          <input type="number" id="bundle-budget" placeholder="Budget in UZS" min="1" step="any" required>
+          <button type="submit" class="primary" id="bundle-submit">Build Smart Bundle</button>
+        </form>
+        <div id="bundle-result" hidden></div>
       </div>
     `;
     document.body.appendChild(dlg);
 
-    let suggestedIds = [];
-    dlg.addEventListener('click', (e) => { if (e.target === dlg) dlg.close(); });
+    dlg.addEventListener('click', (e) => {
+      if (e.target === dlg) dlg.close();
+    });
     $('#bundle-close').addEventListener('click', () => dlg.close());
 
-    $('#bundle-generate-btn').addEventListener('click', async () => {
-      const prompt = $('#bundle-prompt').value.trim() || 'Best value combo';
-      const budgetRaw = Number($('#bundle-budget').value);
-      const budgetUzs = budgetRaw > 0 ? toUzs(budgetRaw) : 1000000;
-      const btn = $('#bundle-generate-btn');
-      btn.disabled = true;
-      btn.textContent = 'Thinking...';
+    $('#bundle-form').addEventListener('submit', async (e) => {
+      e.preventDefault();
+      const prompt = $('#bundle-prompt', dlg).value.trim();
+      const budgetUzs = Number($('#bundle-budget', dlg).value);
+      const submitBtn = $('#bundle-submit', dlg);
+      const resultBox = $('#bundle-result', dlg);
+      if (!prompt || !(budgetUzs > 0)) return;
+
+      submitBtn.disabled = true;
+      submitBtn.textContent = 'Building...';
       try {
-        const res = await api('/ai/bundle', { method: 'POST', body: { prompt, budgetUzs } });
-        suggestedIds = res.productIds || [];
-        const matched = products.filter((p) => suggestedIds.includes(Number(p.id)));
-        $('#bundle-title').textContent = res.title || 'Smart Bundle';
-        $('#bundle-explain').textContent = res.explanation || '';
-        $('#bundle-items').innerHTML = matched.length
-          ? matched.map((p) => `<div class="bundle-item"><span>${esc(p.name)}</span><strong>${fmt(p.price)}</strong></div>`).join('')
-          : `<div class="muted">Bundle IDs: ${suggestedIds.join(', ') || 'No matching items'}</div>`;
-        $('#bundle-result').hidden = false;
+        const res = await api('/ai/bundle', {
+          method: 'POST',
+          body: { prompt, budgetUzs },
+        });
+        const items = (res.productIds || [])
+          .map((id) => products.find((p) => Number(p.id) === Number(id)))
+          .filter(Boolean);
+
+        resultBox.hidden = false;
+        resultBox.innerHTML = `
+          <div style="display:grid;gap:10px">
+            <div>
+              <strong>${esc(res.title)}</strong>
+              <p class="muted" style="margin:4px 0 0">${esc(res.explanation)}</p>
+            </div>
+            <div class="bundle-list">
+              ${items.length ? items.map((item) => `
+                <div class="bundle-item">
+                  <span>${esc(item.name)}</span>
+                  <strong>${fmt(item.price)}</strong>
+                </div>`).join('') : '<p class="muted">No matching items found in current list.</p>'}
+            </div>
+            ${items.length ? `<button type="button" class="primary block" id="bundle-add-all">Add Bundle (${items.length} items)</button>` : ''}
+          </div>
+        `;
+
+        $('#bundle-add-all', resultBox)?.addEventListener('click', async () => {
+          for (const item of items) {
+            const ok = await addToCart(item.id, 1).catch(fail);
+            if (!ok) return;
+          }
+          toast('Bundle added to cart!');
+          dlg.close();
+        });
       } catch (err) {
         fail(err);
       } finally {
-        btn.disabled = false;
-        btn.textContent = 'Build Smart Bundle';
+        submitBtn.disabled = false;
+        submitBtn.textContent = 'Build Smart Bundle';
       }
-    });
-
-    $('#bundle-add-all').addEventListener('click', async () => {
-      if (!suggestedIds.length) return;
-      for (const pid of suggestedIds) {
-        const ok = await addToCart(Number(pid), 1).catch(fail);
-        if (!ok) return;
-      }
-      dlg.close();
-      toast('Bundle added to cart!');
     });
   }
 
   ensureBundleUI();
+
   document.addEventListener('click', (e) => {
-    if (e.target.closest('#ai-bundle-btn')) $('#bundle-modal')?.showModal();
+    if (e.target.closest('#ai-bundle-btn')) {
+      $('#bundle-modal')?.showModal();
+    }
   });
 })();
+
+// ---------- OptiCart AI Chatbot Widget ----------
+(() => {
+  const chatHistory = [];
+  const fab = document.createElement('button');
+  fab.type = 'button';
+  fab.id = 'ai-chat-fab';
+  fab.className = 'chat-fab';
+  fab.textContent = '💬 OptiCart AI';
+
+  const panel = document.createElement('div');
+  panel.id = 'ai-chat-panel';
+  panel.className = 'chat-panel';
+  panel.hidden = true;
+  panel.innerHTML = `
+    <div class="chat-header">
+      <span>💬 OptiCart Assistant</span>
+      <button type="button" class="ghost" id="ai-chat-close" aria-label="Close">✕</button>
+    </div>
+    <div class="chat-body" id="ai-chat-body">
+      <div class="chat-bubble bot">Hi! Ask me about OptiCart products, prices, bundles, or deals.</div>
+    </div>
+    <form class="chat-form" id="ai-chat-form">
+      <input type="text" id="ai-chat-input" placeholder="Ask a question..." required autocomplete="off">
+      <button type="submit" class="primary" id="ai-chat-send">➤</button>
+    </form>
+  `;
+
+  document.body.append(fab, panel);
+
+  fab.addEventListener('click', () => {
+    panel.hidden = !panel.hidden;
+    if (!panel.hidden) $('#ai-chat-input', panel)?.focus();
+  });
+
+  $('#ai-chat-close', panel).addEventListener('click', () => {
+    panel.hidden = true;
+  });
+
+  $('#ai-chat-form', panel).addEventListener('submit', async (e) => {
+    e.preventDefault();
+    const input = $('#ai-chat-input', panel);
+    const body = $('#ai-chat-body', panel);
+    const sendBtn = $('#ai-chat-send', panel);
+    const text = input.value.trim();
+    if (!text) return;
+
+    input.value = '';
+    body.innerHTML += `<div class="chat-bubble me">${esc(text)}</div>`;
+    chatHistory.push({ role: 'user', text });
+    body.scrollTop = body.scrollHeight;
+
+    sendBtn.disabled = true;
+    try {
+      const res = await api('/ai/chat', {
+        method: 'POST',
+        body: { message: text, history: chatHistory },
+      });
+      const reply = res.reply || 'How can I help you?';
+      body.innerHTML += `<div class="chat-bubble bot">${esc(reply)}</div>`;
+      chatHistory.push({ role: 'assistant', text: reply });
+      body.scrollTop = body.scrollHeight;
+    } catch (err) {
+      fail(err);
+    } finally {
+      sendBtn.disabled = false;
+    }
+  });
+})();
+
+setSession(token, user);
+loadCategories().catch(fail);
+loadHero().catch(() => {});
+show('shop');
