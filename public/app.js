@@ -19,6 +19,22 @@ const fmt = (n) => {
   return `${cfg.prefix}${formatted}${cfg.suffix}`;
 };
 
+const toUzs = (amount) => {
+  const val = Number(amount) || 0;
+  const cfg = CURRENCIES[currency] || CURRENCIES.UZS;
+  return Math.round(val / cfg.rateFromUzs);
+};
+
+const esc = (s) => String(s ?? '').replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
+const icon = (name) => `<svg class="icon"><use href="#i-${name}"/></svg>`;
+const oldPrice = (p) => (p.discount > 0 && p.discount < 100 ? Math.round(p.price / (1 - p.discount / 100) / 1000) * 1000 : 0);
+const STATUS = { new: 'New', paid: 'Paid', shipped: 'Shipped', delivered: 'Delivered', cancelled: 'Cancelled' };
+const MONTHS = ['Jan', 'Feb', 'Mar', 'Apr', 'May', 'Jun', 'Jul', 'Aug', 'Sep', 'Oct', 'Nov', 'Dec'];
+const fmtDate = (s) => {
+  const d = new Date(s.includes('T') ? s : s.replace(' ', 'T') + 'Z');
+  return `${MONTHS[d.getMonth()]} ${d.getDate()}, ${d.getFullYear()}`;
+};
+
 const CAT_MAP = {
   Hammasi: 'All',
   Telefonlar: 'Phones',
@@ -272,6 +288,42 @@ async function loadOrders() {
       <button class="primary" data-view="shop">Go to store</button></div>`;
 }
 
+// ---------- Currency Switcher ----------
+function ensureCurrencySwitcher() {
+  if ($('#currency-switch')) return;
+  const target = $('[data-view="cart"]')?.parentElement || $('header .actions');
+  if (!target) return;
+
+  const wrap = document.createElement('div');
+  wrap.id = 'currency-switch';
+  wrap.className = 'currency-switch';
+  wrap.innerHTML = Object.entries(CURRENCIES)
+    .map(([code, cfg]) => `<button type="button" class="curr-btn ${code === currency ? 'active' : ''}" data-curr="${code}">${esc(cfg.label)}</button>`)
+    .join('');
+  target.prepend(wrap);
+
+  wrap.addEventListener('click', (e) => {
+    const btn = e.target.closest('[data-curr]');
+    if (!btn || btn.dataset.curr === currency) return;
+    currency = btn.dataset.curr;
+    localStorage.setItem('currency', currency);
+    $$('.curr-btn', wrap).forEach((b) => b.classList.toggle('active', b.dataset.curr === currency));
+
+    const offerInput = $('#haggle-offer-input');
+    if (offerInput) offerInput.placeholder = `Your offer (${currency})`;
+    const budgetInput = $('#bundle-budget');
+    if (budgetInput) budgetInput.placeholder = `Budget in ${currency}`;
+
+    if (!$('#view-shop')?.hidden) {
+      if (products.length) $('#products').innerHTML = products.map(cardHtml).join('');
+      else loadProducts().catch(fail);
+    }
+    if (!$('#view-cart')?.hidden && token) renderCart(false);
+    if (!$('#view-orders')?.hidden && token) loadOrders();
+    toast(`Currency: ${currency}`);
+  });
+}
+
 // ---------- Events ----------
 document.addEventListener('click', (e) => {
   const t = e.target.closest('[data-view], [data-add], [data-open], [data-cat], [data-qty], [data-reset], [data-close], [data-tab]');
@@ -385,7 +437,7 @@ formHandler('#checkout', async (body) => {
         <div class="haggle-msg ai">Name your price or tell me why you deserve a deal on ${esc(product.name)}!</div>
       </div>
       <div class="haggle-row">
-        <input type="number" id="haggle-offer-input" placeholder="Your offer (UZS)" min="1" step="any">
+        <input type="number" id="haggle-offer-input" placeholder="Your offer (${currency})" min="1" step="any">
         <input type="text" id="haggle-msg-input" placeholder="e.g. Student here, can you do better?">
         <button type="button" class="primary" id="haggle-send-btn">Offer</button>
       </div>
@@ -405,7 +457,7 @@ formHandler('#checkout', async (body) => {
     const sendOffer = async () => {
       const offerRaw = Number($('#haggle-offer-input', box).value);
       const msgText = $('#haggle-msg-input', box).value.trim();
-      const offerUzs = offerRaw > 0 ? Math.round(offerRaw) : Math.round(basePriceUzs * 0.9);
+      const offerUzs = offerRaw > 0 ? toUzs(offerRaw) : Math.round(basePriceUzs * 0.9);
       const chat = $('#haggle-chat', box);
       const btn = $('#haggle-send-btn', box);
 
@@ -459,7 +511,7 @@ formHandler('#checkout', async (body) => {
   function ensureBundleUI() {
     if ($('#bundle-modal')) return;
 
-    const cartBtn = $('#cart-btn');
+    const cartBtn = $('[data-view="cart"]');
     const headerTarget = cartBtn?.parentElement || $('header .actions') || $('header');
     if (headerTarget && !$('#ai-bundle-btn')) {
       const btn = document.createElement('button');
@@ -486,7 +538,7 @@ formHandler('#checkout', async (body) => {
         </div>
         <form id="bundle-form" style="display:grid;gap:10px">
           <input type="text" id="bundle-prompt" placeholder="e.g. birthday gift, study setup, travel kit" required>
-          <input type="number" id="bundle-budget" placeholder="Budget in UZS" min="1" step="any" required>
+          <input type="number" id="bundle-budget" placeholder="Budget in ${currency}" min="1" step="any" required>
           <button type="submit" class="primary" id="bundle-submit">Build Smart Bundle</button>
         </form>
         <div id="bundle-result" hidden></div>
@@ -502,17 +554,17 @@ formHandler('#checkout', async (body) => {
     $('#bundle-form').addEventListener('submit', async (e) => {
       e.preventDefault();
       const prompt = $('#bundle-prompt', dlg).value.trim();
-      const budgetUzs = Number($('#bundle-budget', dlg).value);
+      const budgetRaw = Number($('#bundle-budget', dlg).value);
       const submitBtn = $('#bundle-submit', dlg);
       const resultBox = $('#bundle-result', dlg);
-      if (!prompt || !(budgetUzs > 0)) return;
+      if (!prompt || !(budgetRaw > 0)) return;
 
       submitBtn.disabled = true;
       submitBtn.textContent = 'Building...';
       try {
         const res = await api('/ai/bundle', {
           method: 'POST',
-          body: { prompt, budgetUzs },
+          body: { prompt, budgetUzs: toUzs(budgetRaw) },
         });
         const items = (res.productIds || [])
           .map((id) => products.find((p) => Number(p.id) === Number(id)))
@@ -557,6 +609,8 @@ formHandler('#checkout', async (body) => {
 
   document.addEventListener('click', (e) => {
     if (e.target.closest('#ai-bundle-btn')) {
+      const budgetInput = $('#bundle-budget');
+      if (budgetInput) budgetInput.placeholder = `Budget in ${currency}`;
       $('#bundle-modal')?.showModal();
     }
   });
@@ -631,6 +685,7 @@ formHandler('#checkout', async (body) => {
   });
 })();
 
+ensureCurrencySwitcher();
 setSession(token, user);
 loadCategories().catch(fail);
 loadHero().catch(() => {});
